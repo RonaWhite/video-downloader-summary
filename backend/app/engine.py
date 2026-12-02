@@ -24,8 +24,13 @@ PLATFORMS: dict[str, dict[str, Any]] = {
     },
     "xiaohongshu": {
         "label": "小红书",
-        "hosts": ("xiaohongshu.com", "xhslink.com"),
-        "hint": "支持 xiaohongshu.com/explore/… 与 xhslink.com 分享短链；部分页面需带分享参数",
+        "hosts": ("xiaohongshu.com", "xhslink.com", "xhslink.cn"),
+        "hint": "支持 xiaohongshu.com 笔记页与 xhslink.com / xhslink.cn 分享短链",
+    },
+    "kuaishou": {
+        "label": "快手",
+        "hosts": ("kuaishou.com", "gifshow.com"),
+        "hint": "支持 kuaishou.com / v.kuaishou.com 分享链接与 gifshow.com 相册短链",
     },
 }
 
@@ -111,7 +116,7 @@ def normalize_url(raw: str) -> NormalizedUrl:
     if platform is None:
         raise InputError(
             "unsupported_platform",
-            "目前仅支持哔哩哔哩、抖音、小红书的视频链接",
+            "目前仅支持哔哩哔哩、抖音、小红书、快手的视频链接",
         )
 
     path = parts.path or "/"

@@ -22,7 +22,6 @@ import {
   BrandMark,
   CheckIcon,
   ChevronDownIcon,
-  ClockIcon,
   LinkIcon,
   ShieldIcon,
 } from "./icons";
@@ -31,7 +30,11 @@ const PLATFORM_FALLBACK: Platform[] = [
   { id: "bilibili", label: "哔哩哔哩", hint: "", hosts: [] },
   { id: "douyin", label: "抖音", hint: "", hosts: [] },
   { id: "xiaohongshu", label: "小红书", hint: "", hosts: [] },
+  { id: "kuaishou", label: "快手", hint: "", hosts: [] },
 ];
+
+/** 免费解析额度：纯前端演示数据，不接支付、不调接口。 */
+const FREE_QUOTA_LEFT = 3;
 
 function describeError(error: unknown): string {
   if (error instanceof ApiError) return error.message;
@@ -76,22 +79,8 @@ function HealthPanel({ health }: { health: Health }) {
 function EmptyDesk() {
   return (
     <section className="panel empty" aria-label="等待解析">
-      <div className="empty__rule">
-        <span>WORKBENCH</span>
-      </div>
-      <h2>先看清有什么，再决定留下什么。</h2>
-      <p>提交链接后，这里会列出源站实际提供的分辨率与音频格式。没有预填示例，也不虚构画质。</p>
-      <ul className="empty__steps">
-        <li>
-          <span>01</span>粘贴哔哩哔哩、抖音或小红书链接
-        </li>
-        <li>
-          <span>02</span>选择视频画质，或只保留音轨
-        </li>
-        <li>
-          <span>03</span>下载到本机，有效期内可重复取回
-        </li>
-      </ul>
+      <h2>解析后在这里挑画质。</h2>
+      <p>提交链接后，这里会列出源站真实可选的画质与音轨；下载任务出现在右侧列表。</p>
     </section>
   );
 }
@@ -316,15 +305,20 @@ export default function App() {
         <div className="brand">
           <BrandMark />
           <div className="brand__text">
-            <span className="brand__name">拾流</span>
-            <span className="brand__latin">StreamDock · 本机视频留存</span>
+            <span className="brand__name">视频坞</span>
+            <span className="brand__latin">ClipSave · 视频下载与总结</span>
           </div>
         </div>
-        <div className="masthead__right">
-          <span className="host-chip">
-            <ShieldIcon width={13} height={13} />
-            127.0.0.1 · 仅本机
+        <nav className="topnav" aria-label="主导航">
+          <a href="#workbench" aria-current="page">
+            视频下载
+          </a>
+          <span className="topnav__soon">
+            视频分析 <em>即将上线</em>
           </span>
+        </nav>
+        <div className="masthead__right">
+          <span className="quota-chip">免费解析 · 剩 {FREE_QUOTA_LEFT} 次</span>
           <button
             type="button"
             className={`engine-chip ${engineClass}`}
@@ -353,117 +347,83 @@ export default function App() {
       <main>
         <section className="hero" aria-labelledby="hero-title">
           <div className="hero__copy">
-            <p className="eyebrow">本机视频留存工具 / LOCAL ONLY</p>
             <h1 id="hero-title">
-              把值得留下的，
-              <br />
-              <span className="mark">留在本地。</span>
+              喜欢的视频，<span className="mark">一键存到本地。</span>
             </h1>
-            <p className="lede">
-              粘贴哔哩哔哩、抖音或小红书的单条视频链接。拾流在这台电脑上解析、下载、转码，导出为视频或音频文件——不登录账号，不上传云端。
-            </p>
-            <div className="platforms-block">
-              <span className="platforms__label">目前支持</span>
-              <ul className="platforms">
-                {heroPlatforms.map((platform) => (
-                  <li className="platform-pill" key={platform.id} title={platform.hint || undefined}>
-                    <span className="platform-pill__dot" aria-hidden="true" />
-                    {platform.label}
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <p className="lede">粘贴链接，立刻看到源站真实画质，一键保存为 MP4 或 MP3，无需注册。</p>
           </div>
 
-          <aside className="hero__note">
-            <p className="note__label">HOW IT WORKS</p>
-            <ol className="steps">
-              <li>
-                <span className="steps__num">01</span>
-                <span>粘贴单条视频链接，自动识别平台。</span>
+          <form className="panel parser" onSubmit={handleSubmit} noValidate>
+            <div className="panel__head">
+              <h2 className="panel__title">解析链接</h2>
+            </div>
+            <label className="sr-only" htmlFor="video-url">
+              视频链接
+            </label>
+            <div className="url-field">
+              <LinkIcon className="url-field__icon" width={18} height={18} />
+              <input
+                id="video-url"
+                name="url"
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={2048}
+                placeholder="粘贴哔哩哔哩 / 抖音 / 小红书 / 快手视频链接"
+                value={url}
+                onChange={(event) => {
+                  setUrl(event.target.value);
+                  if (formError) setFormError(null);
+                }}
+              />
+              <button
+                type="submit"
+                className={`btn btn--primary${analyzing ? " is-loading" : ""}`}
+                disabled={analyzing}
+              >
+                {analyzing ? "解析中" : "解析链接"}
+                {analyzing ? null : <ArrowRightIcon width={16} height={16} />}
+              </button>
+            </div>
+
+            {url.trim().length === 0 ? (
+              <p className="field-hint">
+                <ShieldIcon width={14} height={14} />
+                无需登录，文件不经过云端，也不会读取你的账号。
+              </p>
+            ) : detected ? (
+              <p className="field-hint is-detected">
+                <CheckIcon width={14} height={14} />
+                识别到 {platformLabel(detected, platforms)}，可以提交解析。
+              </p>
+            ) : (
+              <p className="field-hint is-warn">
+                <AlertIcon width={14} height={14} />
+                暂未识别该域名，目前支持哔哩哔哩、抖音、小红书、快手。
+              </p>
+            )}
+
+            {formError ? (
+              <div className="notice notice--error parser__error" role="alert">
+                <AlertIcon width={16} height={16} />
+                <span>{formError}</span>
+              </div>
+            ) : null}
+          </form>
+
+          <ul className="platforms" aria-label="支持平台">
+            {heroPlatforms.map((platform) => (
+              <li className="platform-pill" key={platform.id} title={platform.hint || undefined}>
+                <span className="platform-pill__dot" aria-hidden="true" />
+                {platform.label}
               </li>
-              <li>
-                <span className="steps__num">02</span>
-                <span>只展示源站真实可得的画质与音轨。</span>
-              </li>
-              <li>
-                <span className="steps__num">03</span>
-                <span>下载到本机，有效期内可重复取回。</span>
-              </li>
-            </ol>
-            <p className="note__foot">
-              <ClockIcon width={14} height={14} />
-              <span>
-                {health
-                  ? `单任务 ≤ ${formatBytes(health.limits.max_bytes) ?? "—"} · 文件保留 ${health.limits.retention_hours} 小时`
-                  : "单任务限额与文件保留时间由本机配置决定"}
-              </span>
-            </p>
-          </aside>
+            ))}
+          </ul>
         </section>
 
-        <section className="workbench" aria-label="解析与下载工作台">
+        <section className="workbench" id="workbench" aria-label="解析与下载工作台">
           <div className="workbench__main">
-            <form className="panel parser" onSubmit={handleSubmit} noValidate>
-              <div className="panel__head">
-                <h2 className="panel__title">解析链接</h2>
-                <span className="panel__hint">01 / SINGLE LINK</span>
-              </div>
-              <label className="sr-only" htmlFor="video-url">
-                视频链接
-              </label>
-              <div className="url-field">
-                <LinkIcon className="url-field__icon" width={18} height={18} />
-                <input
-                  id="video-url"
-                  name="url"
-                  type="url"
-                  inputMode="url"
-                  autoComplete="off"
-                  spellCheck={false}
-                  maxLength={2048}
-                  placeholder="粘贴哔哩哔哩 / 抖音 / 小红书视频链接"
-                  value={url}
-                  onChange={(event) => {
-                    setUrl(event.target.value);
-                    if (formError) setFormError(null);
-                  }}
-                />
-                <button
-                  type="submit"
-                  className={`btn btn--primary${analyzing ? " is-loading" : ""}`}
-                  disabled={analyzing}
-                >
-                  {analyzing ? "解析中" : "解析链接"}
-                  {analyzing ? null : <ArrowRightIcon width={16} height={16} />}
-                </button>
-              </div>
-
-              {url.trim().length === 0 ? (
-                <p className="field-hint">
-                  <ShieldIcon width={14} height={14} />
-                  解析与下载都在这台电脑上完成，不上传云端。
-                </p>
-              ) : detected ? (
-                <p className="field-hint is-detected">
-                  <CheckIcon width={14} height={14} />
-                  识别到 {platformLabel(detected, platforms)}，可以提交解析。
-                </p>
-              ) : (
-                <p className="field-hint is-warn">
-                  <AlertIcon width={14} height={14} />
-                  暂未识别该域名，目前仅支持哔哩哔哩、抖音、小红书。
-                </p>
-              )}
-
-              {formError ? (
-                <div className="notice notice--error parser__error" role="alert">
-                  <AlertIcon width={16} height={16} />
-                  <span>{formError}</span>
-                </div>
-              ) : null}
-            </form>
-
             {analysis ? (
               <AnalysisCard
                 analysis={analysis}
@@ -507,11 +467,8 @@ export default function App() {
 
       <footer className="footer">
         <p>
-          <strong>拾流 StreamDock</strong> · 基于 yt-dlp 与 FFmpeg 的本机封装
-          <span className="footer__sep">/</span>
-          仅监听 127.0.0.1，不提供公网服务
+          <strong>视频坞 ClipSave</strong> · 基于 yt-dlp 与 FFmpeg · 下载永久免费 · 请仅下载你拥有权利的内容
         </p>
-        <p>请仅下载你拥有权利或已获授权的内容。</p>
       </footer>
     </div>
   );

@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from yt_dlp import YoutubeDL
 from yt_dlp.postprocessor import PostProcessor
@@ -26,7 +26,7 @@ from .engine import InputError, build_analysis, format_for_option, normalize_url
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 StreamDock/1.0"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 ClipSave/1.0"
 )
 
 
@@ -108,7 +108,24 @@ def _clean(message: str, limit: int = 500) -> str:
     return text[:limit]
 
 
-_SHORT_LINK_HOSTS = ("b23.tv", "v.douyin.com", "xhslink.com")
+_SHORT_LINK_HOSTS = ("b23.tv", "v.douyin.com", "xhslink.com", "xhslink.cn")
+
+
+def _is_short_link_host(host: str) -> bool:
+    return any(host == suffix or host.endswith("." + suffix) for suffix in _SHORT_LINK_HOSTS)
+
+
+class _StopAtTargetRedirect(urllib.request.HTTPRedirectHandler):
+    """只跟随短链服务自身的跳转，遇到目标站点即停止。
+
+    小红书短链跳转到笔记页后，若继续请求该页面，桌面 UA 会被 302 到登录页；
+    因此这里只取第一跳的规范地址，交给 yt-dlp 处理。
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if _is_short_link_host((urlsplit(newurl).hostname or "").lower()):
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+        return None
 
 
 def _resolve_short_link(url: str, proxy: str | None) -> str:
@@ -116,13 +133,14 @@ def _resolve_short_link(url: str, proxy: str | None) -> str:
     handler = urllib.request.ProxyHandler(
         {"http": proxy, "https": proxy} if proxy else {}
     )
-    opener = urllib.request.build_opener(handler)
+    opener = urllib.request.build_opener(handler, _StopAtTargetRedirect())
     request = urllib.request.Request(url, method="GET", headers={"User-Agent": _UA})
     try:
         with opener.open(request, timeout=12) as response:
             final = response.geturl()
     except urllib.error.HTTPError as exc:
-        final = exc.geturl() or url
+        location = exc.headers.get("Location") if exc.headers else None
+        final = urljoin(url, location) if location else exc.geturl() or url
     except (urllib.error.URLError, TimeoutError, OSError):
         return url
     return final or url
@@ -132,7 +150,7 @@ def _prepare_url(raw: str, proxy: str | None) -> str:
     """归一化链接并跟随分享短链，解析与下载共用同一套入口。"""
     normalized = normalize_url(raw).url
     host = (urlsplit(normalized).hostname or "").lower()
-    if not any(host == suffix or host.endswith("." + suffix) for suffix in _SHORT_LINK_HOSTS):
+    if not _is_short_link_host(host):
         return normalized
     resolved = _resolve_short_link(normalized, proxy)
     try:

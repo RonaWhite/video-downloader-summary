@@ -1,5 +1,5 @@
 /**
- * 拾流界面的浏览器验收脚本。
+ * 视频坞界面的浏览器验收脚本。
  *
  * 前置：后端已在本机运行（默认 http://127.0.0.1:8765）且已挂载 frontend/dist。
  * 运行：npm run e2e
@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright-core";
 
-const BASE = process.env.STREAMDOCK_BASE ?? "http://127.0.0.1:8765";
+const BASE = process.env.CLIPSAVE_BASE ?? "http://127.0.0.1:8765";
 const SHOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../.trae/screenshots");
 const VIEWPORTS = [
   { name: "desktop-1440", width: 1440, height: 900 },
@@ -72,7 +72,7 @@ async function inspectLayout(browser, viewport) {
 
   check(`${viewport.name} 无横向溢出`, overflow <= 0, `scrollWidth-innerWidth=${overflow}`);
   check(`${viewport.name} 触控目标 ≥ 44px`, smallTargets.length === 0, JSON.stringify(smallTargets));
-  check(`${viewport.name} 平台标签为 3 个`, pills === 3, `count=${pills}`);
+  check(`${viewport.name} 平台标签为 4 个`, pills === 4, `count=${pills}`);
   check(`${viewport.name} 品牌区可见`, Boolean(brandBox && brandBox.width > 0));
   check(`${viewport.name} 控制台无错误`, errors.length === 0, errors.join(" | "));
 

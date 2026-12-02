@@ -132,8 +132,8 @@ export function AnalysisCard({
         ) : (
           <>
             <div className="section-label">
-              <span>选择留存格式</span>
-              <small>只列出源站实际提供的画质</small>
+              <span>选择保存格式</span>
+              <small>只列出源站真实提供的画质</small>
             </div>
 
             {videoOptions.length > 0 ? (
@@ -205,7 +205,7 @@ export function AnalysisCard({
             {queued ? (
               <p className="queued-note">
                 <CheckIcon width={15} height={15} />
-                已加入下载台，进度会在右侧实时更新。
+                已加入下载列表，进度会在右侧实时更新。
               </p>
             ) : null}
           </>

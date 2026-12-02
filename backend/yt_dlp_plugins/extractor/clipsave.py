@@ -38,7 +38,7 @@ _LAUNCH_ARGS = ["--disable-blink-features=AutomationControlled"]
 def _launch_browser(playwright: Any) -> Any:
     """优先复用本机已安装的浏览器，最后回退到 Playwright 自带的 Chromium。"""
     candidates: list[str | None] = []
-    env_channel = os.environ.get("STREAMDOCK_BROWSER_CHANNEL")
+    env_channel = os.environ.get("CLIPSAVE_BROWSER_CHANNEL")
     if env_channel:
         candidates.append(env_channel)
     candidates.extend(("chrome", "msedge", None))

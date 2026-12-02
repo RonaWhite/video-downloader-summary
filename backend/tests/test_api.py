@@ -41,7 +41,7 @@ def test_health_reports_checks(client: TestClient) -> None:
 
 def test_platforms_listing(client: TestClient) -> None:
     items = client.get("/api/platforms").json()["items"]
-    assert [item["id"] for item in items] == ["bilibili", "douyin", "xiaohongshu"]
+    assert [item["id"] for item in items] == ["bilibili", "douyin", "xiaohongshu", "kuaishou"]
     assert all(item["hosts"] for item in items)
 
 
@@ -80,7 +80,7 @@ def test_artifact_download_sets_utf8_filename(client: TestClient, tmp_path: Path
     media = client.app.state.settings.media_dir
     media.mkdir(parents=True, exist_ok=True)
     target = media / "artifact.bin"
-    target.write_bytes(b"streamdock")
+    target.write_bytes(b"clipsave")
 
     artifact = store.create_artifact(
         job_id="job_test",
@@ -97,7 +97,7 @@ def test_artifact_download_sets_utf8_filename(client: TestClient, tmp_path: Path
 
     response = client.get(f"/api/artifacts/{artifact['id']}/download")
     assert response.status_code == 200
-    assert response.content == b"streamdock"
+    assert response.content == b"clipsave"
     disposition = response.headers["content-disposition"]
     assert disposition.startswith("attachment;")
     assert "filename*=utf-8''" in disposition

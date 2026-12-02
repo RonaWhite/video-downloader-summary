@@ -1,3 +1,3 @@
-"""拾流 StreamDock 后端包。"""
+"""视频坞 ClipSave 后端包。"""
 
 __version__ = "0.1.0"

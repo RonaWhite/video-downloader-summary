@@ -203,8 +203,9 @@ export function JobsPanel({
     <section className="panel jobs" aria-labelledby="jobs-title">
       <header className="jobs__head">
         <h2 className="jobs__title" id="jobs-title">
-          下载台
+          我的下载
           <span className="jobs__count">{String(jobs.length).padStart(2, "0")}</span>
+          <span className="jobs__tag">免费 · 不限次数</span>
         </h2>
         <span className={`live${live ? " is-on" : ""}`}>
           <span className="live__dot" aria-hidden="true" />
@@ -223,7 +224,7 @@ export function JobsPanel({
         {jobs.length === 0 ? (
           <div className="jobs-empty">
             <span className="jobs-empty__mark">QUEUE / 00</span>
-            <p>还没有下载任务。</p>
+            <p>还没有下载。解析一个链接，进度就会出现在这里。</p>
             <span>在左侧粘贴链接、选择格式后，任务会出现在这里，并实时显示下载速度与剩余时间。</span>
           </div>
         ) : (

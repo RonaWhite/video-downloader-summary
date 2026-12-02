@@ -30,7 +30,7 @@ from .dto import RETRYABLE_CODES, analysis_dto, job_dto
 from .scheduler import Scheduler, SchedulerError
 from .storage import Store
 
-SESSION_COOKIE = "streamdock_sid"
+SESSION_COOKIE = "clipsave_sid"
 _SID_RE = re.compile(r"^[0-9a-f]{32}$")
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
@@ -76,7 +76,7 @@ def _tool_version(exe: str) -> str | None:
 
 def _find_browser() -> str | None:
     """返回可用的 Chromium 内核浏览器路径（抖音解析需要访客浏览器会话）。"""
-    channel = os.environ.get("STREAMDOCK_BROWSER_CHANNEL")
+    channel = os.environ.get("CLIPSAVE_BROWSER_CHANNEL")
     candidates: list[str] = []
     if channel:
         candidates.append(channel)
@@ -200,7 +200,7 @@ def build_app(settings: Settings | None = None) -> FastAPI:
             scheduler.stop()
 
     app = FastAPI(
-        title="拾流 StreamDock",
+        title="视频坞 ClipSave",
         docs_url=None,
         redoc_url=None,
         openapi_url=None,

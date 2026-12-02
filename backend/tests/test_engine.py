@@ -17,6 +17,11 @@ from app import engine
             "xiaohongshu",
             "https://www.xiaohongshu.com/explore/6411cf99000000001300b6d9?xsec_token=abc",
         ),
+        ("https://xhslink.cn/o/8EdAsqD7SKT", "xiaohongshu", "https://xhslink.cn/o/8EdAsqD7SKT"),
+        ("https://xhslink.com/o/8EdAsqD7SKT", "xiaohongshu", "https://xhslink.com/o/8EdAsqD7SKT"),
+        ("https://www.kuaishou.com/short-video/3xq7mzk2vbd9w4e", "kuaishou", "https://www.kuaishou.com/short-video/3xq7mzk2vbd9w4e"),
+        ("https://v.kuaishou.com/JeontTKZ", "kuaishou", "https://v.kuaishou.com/JeontTKZ"),
+        ("https://m.gifshow.com/fw/photo/abc123", "kuaishou", "https://m.gifshow.com/fw/photo/abc123"),
     ],
 )
 def test_normalize_url_accepts_supported_platforms(raw: str, expected_platform: str, expected_url: str) -> None:
@@ -61,7 +66,7 @@ def test_normalize_url_rejects_bad_input(raw: str, code: str) -> None:
     assert excinfo.value.code == code
 
 
-def _format(fid: str, *, height=None, vcodec="avc1", acodec="none", tbr=1000, ext="mp4", filesize=None):
+def _format(fid: str, *, height=None, width=None, vcodec="avc1", acodec="none", tbr=1000, ext="mp4", filesize=None):
     data = {
         "format_id": fid,
         "vcodec": vcodec,
@@ -70,6 +75,8 @@ def _format(fid: str, *, height=None, vcodec="avc1", acodec="none", tbr=1000, ex
         "ext": ext,
         "height": height,
     }
+    if width is not None:
+        data["width"] = width
     if filesize is not None:
         data["filesize"] = filesize
     return data
@@ -96,6 +103,22 @@ def test_build_options_aggregates_heights_and_dedupes() -> None:
 def test_build_options_falls_back_without_heights() -> None:
     options = engine.build_options({"formats": [{"format_id": "x", "vcodec": "h264", "acodec": "aac", "ext": "mp4"}]})
     assert options[0]["id"] == "v-best"
+
+
+def test_build_options_portrait_uses_short_edge() -> None:
+    # 竖屏视频的 height 是长边，画质档应以短边（P）分组，避免把 1080×1920 标成 1920P
+    options = engine.build_options(
+        {
+            "formats": [
+                _format("sd", width=720, height=1280, tbr=1500),
+                _format("fhd", width=1080, height=1920, tbr=4000),
+            ]
+        }
+    )
+    video = [item for item in options if item["kind"] == "video"]
+    assert [item["id"] for item in video] == ["v-1080", "v-720"]
+    assert video[0]["label"] == "1080P"
+    assert video[1]["label"] == "720P"
 
 
 def test_build_options_marks_merged_only_extract_audio() -> None:
@@ -142,7 +165,7 @@ def test_build_analysis_maps_fields() -> None:
 
 def test_format_for_option_whitelist() -> None:
     video = engine.format_for_option({"id": "v-1080", "kind": "video", "height": 1080})
-    assert video["format"] == "bv*[height<=1080]+ba/b[height<=1080]"
+    assert video["format"] == "bv*[height<=1080]+ba/b[height<=1080]/b[width<=1080]"
     assert video["extra"]["merge_output_format"] == "mp4/mkv"
 
     best = engine.format_for_option({"id": "v-best", "kind": "video"})

@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "streamdock"
+name = "clipsave"
 version = "0.1.0"
-description = "拾流 StreamDock：基于 yt-dlp 的本机多平台视频下载 Web 应用（后端）"
+description = "视频坞 ClipSave：基于 yt-dlp 的多平台视频下载 Web 应用（后端）"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",

@@ -46,7 +46,11 @@ def download(tmp_path, monkeypatch):
 def test_selected_height_cannot_fall_back_to_unbounded_format(download):
     req, events, opts, probe, target = download
     assert worker._download(req, events, Mock()) == 0
-    assert all('[height<=720]' in branch for branch in opts['format'].split('/'))
+    # 每个回退分支都必须在短边（P）上限 720：横屏短边=height，竖屏短边=width
+    assert all(
+        ('[height<=720]' in branch or '[width<=720]' in branch)
+        for branch in opts['format'].split('/')
+    )
     probe.assert_called_once_with(target, None)
     assert events.items[-1]['t'] == 'result'
     assert events.items[-2]['processor'] == 'verify'

@@ -26,10 +26,10 @@ function Svg({ children, ...props }: IconProps) {
 export function BrandMark({ size = 34 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 40 40" fill="none" aria-hidden="true">
-      <rect width="40" height="40" rx="12" fill="#126B5E" />
-      <path d="M12 14.5c4.2-2.8 7.8-2.8 12 0" stroke="#F7F8F4" strokeWidth={2.2} strokeLinecap="round" />
-      <path d="M13.5 20.5h13" stroke="#F7F8F4" strokeWidth={2.2} strokeLinecap="round" opacity={0.65} />
-      <path d="M20 22.5v6.5m0 0 3-3m-3 3-3-3" stroke="#F7F8F4" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
+      <rect width="40" height="40" rx="12" fill="#C9431F" />
+      <path d="M12 14.5c4.2-2.8 7.8-2.8 12 0" stroke="#FFF8F2" strokeWidth={2.2} strokeLinecap="round" />
+      <path d="M13.5 20.5h13" stroke="#FFF8F2" strokeWidth={2.2} strokeLinecap="round" opacity={0.65} />
+      <path d="M20 22.5v6.5m0 0 3-3m-3 3-3-3" stroke="#FFF8F2" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

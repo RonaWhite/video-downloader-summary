@@ -10,15 +10,15 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-APP_NAME = "StreamDock"
-APP_TITLE = "拾流"
+APP_NAME = "ClipSave"
+APP_TITLE = "视频坞"
 
 
 def _default_data_dir() -> Path:
     base = os.environ.get("LOCALAPPDATA")
     if base:
         return Path(base) / APP_NAME
-    return Path.home() / ".streamdock"
+    return Path.home() / ".clipsave"
 
 
 def _env_int(name: str, default: int) -> int:
@@ -59,25 +59,25 @@ class Settings:
 
     @classmethod
     def load(cls) -> "Settings":
-        data_dir = Path(os.environ.get("STREAMDOCK_DATA_DIR") or _default_data_dir())
+        data_dir = Path(os.environ.get("CLIPSAVE_DATA_DIR") or _default_data_dir())
         extra = tuple(
             item.strip()
-            for item in (os.environ.get("STREAMDOCK_EXTRA_ORIGINS") or "").split(",")
+            for item in (os.environ.get("CLIPSAVE_EXTRA_ORIGINS") or "").split(",")
             if item.strip()
         )
         ffmpeg = shutil.which("ffmpeg")
         return cls(
-            host=os.environ.get("STREAMDOCK_HOST", "127.0.0.1"),
-            port=_env_int("STREAMDOCK_PORT", 8765),
+            host=os.environ.get("CLIPSAVE_HOST", "127.0.0.1"),
+            port=_env_int("CLIPSAVE_PORT", 8765),
             data_dir=data_dir,
-            proxy=os.environ.get("STREAMDOCK_PROXY") or None,
-            analyze_concurrency=max(1, _env_int("STREAMDOCK_ANALYZE_CONCURRENCY", 2)),
-            download_concurrency=max(1, _env_int("STREAMDOCK_DOWNLOAD_CONCURRENCY", 2)),
-            queue_limit=max(1, _env_int("STREAMDOCK_QUEUE_LIMIT", 20)),
-            max_bytes=_env_int("STREAMDOCK_MAX_BYTES", 1024 * 1024 * 1024),
-            analyze_timeout=_env_float("STREAMDOCK_ANALYZE_TIMEOUT", 60.0),
-            job_timeout=_env_float("STREAMDOCK_JOB_TIMEOUT", 30 * 60.0),
-            retention_hours=_env_float("STREAMDOCK_RETENTION_HOURS", 24.0),
+            proxy=os.environ.get("CLIPSAVE_PROXY") or None,
+            analyze_concurrency=max(1, _env_int("CLIPSAVE_ANALYZE_CONCURRENCY", 2)),
+            download_concurrency=max(1, _env_int("CLIPSAVE_DOWNLOAD_CONCURRENCY", 2)),
+            queue_limit=max(1, _env_int("CLIPSAVE_QUEUE_LIMIT", 20)),
+            max_bytes=_env_int("CLIPSAVE_MAX_BYTES", 1024 * 1024 * 1024),
+            analyze_timeout=_env_float("CLIPSAVE_ANALYZE_TIMEOUT", 60.0),
+            job_timeout=_env_float("CLIPSAVE_JOB_TIMEOUT", 30 * 60.0),
+            retention_hours=_env_float("CLIPSAVE_RETENTION_HOURS", 24.0),
             ffmpeg_location=str(Path(ffmpeg).parent) if ffmpeg else None,
             extra_origins=extra,
         )
@@ -85,7 +85,7 @@ class Settings:
     # ---- 派生路径 ----
     @property
     def db_path(self) -> Path:
-        return self.data_dir / "streamdock.sqlite3"
+        return self.data_dir / "clipsave.sqlite3"
 
     @property
     def media_dir(self) -> Path:
