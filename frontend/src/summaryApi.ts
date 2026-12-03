@@ -88,12 +88,20 @@ export const linkMedia = (id: string, artifactId: string) =>
     method: "POST",
     body: JSON.stringify({ artifact_id: artifactId }),
   });
+export interface Quota {
+  limited: boolean;
+  limit: number;
+  used: number;
+  remaining: number | null;
+  date: string;
+}
 export interface AIStatus {
   configured: boolean;
   alignment_ready: boolean;
   model: string;
   detail: string;
   budget_yuan: number;
+  quota?: Quota;
 }
 export interface Preview {
   transcript_source?: TranscriptSource;

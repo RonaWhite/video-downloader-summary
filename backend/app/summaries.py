@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from .processes import ProcessTree, popen_kwargs
+from .quota import QuotaError, charge_in_tx, exhausted_message as quota_message, refund as refund_quota, snapshot as quota_snapshot
 from .scheduler import SchedulerError
 from .summary_store import ACTIVE, SummaryStore, WINDOW_SECONDS
 from .summary_types import summary_dto
@@ -62,6 +63,13 @@ class Summaries:
                 "alignment_ready": ready, "model": self.settings.summary_model,
                 "max_duration_seconds": self.settings.summary_max_duration, "budget_yuan": self.settings.summary_budget,
                 "detail": "优先使用平台字幕；无可用字幕时使用云端转写与本机对齐。" if ready and os.environ.get("DEEPSEEK_API_KEY") else "需要配置 DeepSeek 密钥；仅语音识别路线需要本机对齐模型。"}
+
+    def quota(self, session: str) -> dict:
+        """Today's free generations for this identity (Cookie session or account owner)."""
+        return quota_snapshot(self.store._conn(), session, self.settings.summary_free_daily)
+
+    def status_for(self, session: str) -> dict:
+        return {**self.status(), "quota": self.quota(session)}
 
     def start(self):
         self.store.recover()
@@ -258,7 +266,24 @@ class Summaries:
             count = self.store._conn().execute("SELECT COUNT(*) FROM summaries WHERE status NOT IN ('succeeded','failed','cancelled')").fetchone()[0]
             if count >= 10:
                 raise SchedulerError("busy", "总结队列已满，请稍后重试。", 429)
-            row, fresh = self.store.create(session, artifact, payload, fingerprint, self.settings.summary_model)
+            daily = self.quota(session)
+            if daily["limited"] and daily["remaining"] <= 0:
+                raise SchedulerError("quota_exhausted", quota_message(daily["limit"]), 402)
+            # 建行与扣次必须同生同死：额度不够时不能留下一条白跑的任务。
+            conn = self.store._conn()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row, fresh = self.store.create(session, artifact, payload, fingerprint, self.settings.summary_model)
+                if fresh:
+                    # 提交即预占一次；失败或取消由 SummaryStore.finish 退还。
+                    charge_in_tx(conn, session, row["id"], self.settings.summary_free_daily)
+                conn.execute("COMMIT")
+            except QuotaError as exc:
+                conn.execute("ROLLBACK")
+                raise SchedulerError(exc.code, exc.message, exc.status) from None
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
             if fresh:
                 self.downloads.begin_download(artifact["id"])
                 self.leases[row["id"]] = artifact["id"]
@@ -291,6 +316,11 @@ class Summaries:
                 count = self.store._conn().execute("SELECT COUNT(*) FROM summaries WHERE status NOT IN ('succeeded','failed','cancelled')").fetchone()[0]
                 if count >= 10:
                     raise SchedulerError("busy", "总结队列已满，请稍后重试。", 429)
+                # 重试等于重新花钱生成一次，同样要占额度；失败/取消退还过的那次可再用。
+                daily = self.quota(session)
+                if daily["limited"] and daily["remaining"] <= 0:
+                    raise SchedulerError("quota_exhausted", quota_message(daily["limit"]), 402)
+                charge_in_tx(self.store._conn(), session, sid, self.settings.summary_free_daily)
                 windows = self.store.windows(sid)
                 if row.get("error_code") == "alignment_incomplete":
                     # Preserve paid ASR checkpoints; only recompute unreliable local alignment.
@@ -407,8 +437,8 @@ def install_summary_routes(app, service: Summaries):
     router = APIRouter()
 
     @router.get("/api/ai/status")
-    def status():
-        return service.status()
+    def status(request: Request):
+        return service.status_for(request.state.session_id)
 
     @router.post("/api/summary-previews")
     def preview(payload: ArtifactIn, request: Request):

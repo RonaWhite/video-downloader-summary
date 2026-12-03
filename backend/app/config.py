@@ -63,6 +63,8 @@ class Settings:
     summary_max_duration: float = 14400.0
     summary_asr_concurrency: int = 4
     summary_notes_concurrency: int = 3
+    # 免费用户每天可生成的学习总结次数；0 表示不限次。
+    summary_free_daily: int = 3
     alignment_python: str = "E:/Codex产物/视频下载与总结器/alignment-env/Scripts/python.exe"
     alignment_models: str = "E:/Codex产物/模型缓存/视频总结对齐"
     # Explicit local-development mode, never enabled on a public bind.
@@ -103,6 +105,7 @@ class Settings:
             summary_max_duration=_env_float("CLIPSAVE_SUMMARY_MAX_DURATION", 14400.0),
             summary_asr_concurrency=max(1, _env_int("CLIPSAVE_SUMMARY_ASR_CONCURRENCY", 4)),
             summary_notes_concurrency=max(1, _env_int("CLIPSAVE_SUMMARY_NOTES_CONCURRENCY", 3)),
+            summary_free_daily=max(0, _env_int("CLIPSAVE_SUMMARY_FREE_DAILY", 3)),
             alignment_python=os.environ.get("CLIPSAVE_ALIGNMENT_PYTHON", cls.alignment_python),
             alignment_models=os.environ.get("CLIPSAVE_ALIGNMENT_MODELS", cls.alignment_models),
             auth_development_mode=os.environ.get("CLIPSAVE_AUTH_DEVELOPMENT_MODE", "1") == "1",

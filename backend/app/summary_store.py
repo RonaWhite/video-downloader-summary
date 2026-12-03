@@ -5,6 +5,7 @@ import json
 import time
 from typing import Any
 
+from . import quota
 from .storage import Store, new_id
 
 ACTIVE = ("queued", "preparing", "transcribing", "aligning", "summarizing", "validating", "cancelling")
@@ -43,6 +44,7 @@ class SummaryStore(Store):
     def init(self) -> None:
         super().init()
         self._conn().executescript(SCHEMA)
+        quota.init(self._conn())
         columns = {r[1] for r in self._conn().execute("PRAGMA table_info(summaries)")}
         if "media_retained" not in columns:
             self._conn().execute("ALTER TABLE summaries ADD COLUMN media_retained INTEGER NOT NULL DEFAULT 1")
@@ -120,6 +122,9 @@ class SummaryStore(Store):
                          (status, json.dumps(result, ensure_ascii=False) if result is not None else None, code, message, now, now, sid))
             conn.execute("UPDATE summary_attempts SET status=?,error_code=?,error_message=?,finished_at=? WHERE id=?",
                          (status, code, message, now, self.attempt_id(sid)))
+            if status in ("failed", "cancelled"):
+                # 免费额度只在真正生成成功时才算用掉；失败、取消、重启中断都退还。
+                quota.refund(conn, sid, now)
             conn.execute("COMMIT")
         except BaseException:
             conn.execute("ROLLBACK")

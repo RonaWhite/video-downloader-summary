@@ -157,6 +157,9 @@ export default function App() {
       setPreview(null);
       setView("learn");
       selectSummary(result.id);
+      void aiStatus()
+        .then(setAi)
+        .catch(() => {});
     } catch (e) {
       setSummaryError(describeError(e));
     } finally {
@@ -694,9 +697,23 @@ export default function App() {
               <dd>约 ¥{preview.estimated_asr_yuan.toFixed(3)}，另加总结费用</dd>
               <dt>本次预算预留上限</dt>
               <dd>¥{preview.budget_yuan}（实际费用以服务商账单为准）</dd>
+              {ai?.quota?.limited ? (
+                <>
+                  <dt>今日免费额度</dt>
+                  <dd>
+                    剩余 {ai.quota.remaining} / {ai.quota.limit} 次
+                    {ai.quota.remaining === 0 ? "（明天自动恢复）" : "（每次生成学习总结占 1 次）"}
+                  </dd>
+                </>
+              ) : null}
             </dl>
             {ai && (!ai.configured || (preview.requires_alignment !== false && !ai.alignment_ready)) ? (
               <p className="notice notice--error">{ai.detail}</p>
+            ) : null}
+            {ai?.quota?.limited && ai.quota.remaining === 0 ? (
+              <p className="notice notice--error">
+                今天的 {ai.quota.limit} 次免费学习总结已经用完，明天会自动恢复；视频下载仍然免费、不限次数。
+              </p>
             ) : null}
             <p className="field-note">
               笔记与关联的学习资料保留至主动清理，会占用本机磁盘。总结基于字幕或音频转录，不分析视频画面。
@@ -711,12 +728,16 @@ export default function App() {
               </button>
               <button
                 className="btn btn--primary"
-                disabled={summaryBusy || !ai?.configured || (preview.requires_alignment !== false && !ai.alignment_ready)}
+                disabled={summaryBusy || !ai?.configured || (preview.requires_alignment !== false && !ai.alignment_ready) || ai?.quota?.remaining === 0}
                 onClick={() => {
                   void confirmSummary();
                 }}
               >
-                {summaryBusy ? "正在创建…" : "同意云端处理并开始"}
+                {summaryBusy
+                  ? "正在创建…"
+                  : ai?.quota?.remaining === 0
+                    ? "今日免费次数已用完"
+                    : "同意云端处理并开始"}
               </button>
             </div>
           </section>

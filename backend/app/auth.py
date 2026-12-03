@@ -191,6 +191,8 @@ class Auth(Store):
                             conn.execute("UPDATE summaries SET fingerprint=? WHERE id=?", (row["fingerprint"] + ":claim:" + row["id"], row["id"]))
                     for table in ("analyses", "jobs", "artifacts", "summaries", "summary_previews"):
                         conn.execute(f"UPDATE {table} SET session_id=? WHERE session_id=?", (owner, sid))
+                    # 免费额度跟着身份走，否则登录后会凭空多出 3 次。
+                    conn.execute("UPDATE quota_usage SET owner=? WHERE owner=?", (owner, sid))
                     conn.execute("INSERT INTO auth_claims VALUES(?,?,?)", (sid, user["id"], time.time()))
                 token = secrets.token_urlsafe(32)
                 conn.execute("INSERT INTO auth_sessions VALUES(?,?,?)", (digest(token), user["id"], time.time()+AUTH_TTL))
