@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { Summary, Segment, SourceItem } from "../summaryApi";
 import {
   getSummary,
@@ -13,6 +13,11 @@ import {
 import { formatDuration } from "../format";
 import { MediaPlayer } from "./MediaPlayer";
 import type { PlayerHandle } from "./MediaPlayer";
+
+// markmap 自带 katex / prismjs / d3，体积接近 700 kB；只在真正打开导图时才加载。
+const NoteMindmap = lazy(() =>
+  import("./NoteMindmap").then((module) => ({ default: module.NoteMindmap })),
+);
 
 export function LearningDesk({
   selection,
@@ -30,7 +35,7 @@ export function LearningDesk({
   const [segments, setSegments] = useState<Segment[]>([]);
   const [next, setNext] = useState<number | null>(null);
   const [total, setTotal] = useState(0);
-  const [tab, setTab] = useState("overview");
+  const [tab, setTab] = useState("notes");
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -152,7 +157,7 @@ export function LearningDesk({
     setFocused(null);
     setPlayingId(null);
     setQuery("");
-    setTab("overview");
+    setTab("notes");
     setSourceTarget(null);
     setConfirmDelete(false);
     setConfirmUnlink(false);
@@ -701,9 +706,9 @@ export function LearningDesk({
           <article className="panel learning-content">
             <div className="note-tabs" role="tablist" aria-label="笔记内容">
               {[
-                ["overview", "概览"],
-                ["chapters", "章节大纲"],
+                ["notes", "笔记"],
                 ["knowledge", "核心知识"],
+                ["mindmap", "思维导图"],
                 ["transcript", "转录原文"],
               ].map(([id, label]) => (
                 <button
@@ -746,7 +751,7 @@ export function LearningDesk({
                     e.currentTarget.scrollTop;
               }}
             >
-              {tab === "overview" &&
+              {tab === "notes" &&
                 (result ? (
                   <>
                     <p className="note-overview">{result.overview}</p>
@@ -758,23 +763,27 @@ export function LearningDesk({
                         ))}
                       </div>
                     )}
+                    {result.chapters.length > 0 && (
+                      <>
+                        <h3 className="note-section-title">章节大纲</h3>
+                        {result.chapters.map((c, i) => (
+                          <section className="knowledge-card" key={i}>
+                            <span className="note-number">
+                              {String(i + 1).padStart(2, "0")}
+                            </span>
+                            <h3>{c.title}</h3>
+                            <p>{c.summary}</p>
+                            {sources(c)}
+                          </section>
+                        ))}
+                      </>
+                    )}
                   </>
                 ) : (
                   <p className="learning-empty">
                     学习笔记尚未生成。已完成的转录可在“转录原文”中查看。
                   </p>
                 ))}
-              {tab === "chapters" &&
-                (result?.chapters.map((c, i) => (
-                  <section className="knowledge-card" key={i}>
-                    <span className="note-number">
-                      {String(i + 1).padStart(2, "0")}
-                    </span>
-                    <h3>{c.title}</h3>
-                    <p>{c.summary}</p>
-                    {sources(c)}
-                  </section>
-                )) ?? <p>章节生成后会出现在这里。</p>)}
               {tab === "knowledge" &&
                 (result?.knowledge_points.map((p, i) => (
                   <section className="knowledge-card" key={i}>
@@ -790,6 +799,14 @@ export function LearningDesk({
                     {sources(p)}
                   </section>
                 )) ?? <p>核心知识生成后会出现在这里。</p>)}
+              {tab === "mindmap" && (
+                <Suspense fallback={<p className="learning-empty">正在加载思维导图…</p>}>
+                  <NoteMindmap
+                    chapters={result?.chapters ?? []}
+                    knowledgePoints={result?.knowledge_points ?? []}
+                  />
+                </Suspense>
+              )}
               {tab === "transcript" && (
                 <>
                   <label className="sr-only" htmlFor="transcript-search">

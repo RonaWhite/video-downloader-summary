@@ -336,7 +336,6 @@ def test_pipeline_summary_retry_reuses_paid_asr_and_local_alignment(state, monke
     root=service.root/sid;root.mkdir();(root/"preview.m4a").write_bytes(b"preview")
     for i in range(3):
         (root/f"window-{i}.wav").write_bytes(b"wave")
-        (root/f"alignment-{i}.json").write_text(json.dumps({"segments":[{"id":f"w{i}-s0","text":"学习需要练习。","alignment":"aligned","start_seconds":i*20+.1,"end_seconds":i*20+5}]}))
     calls=[];call_lock=threading.Lock();fail=[True]
     class FakeAI:
         def __init__(self,*args):pass
@@ -347,11 +346,18 @@ def test_pipeline_summary_retry_reuses_paid_asr_and_local_alignment(state, monke
         def complete(self,messages):
             if fail[0]:raise SummaryError("ai_balance_insufficient","余额不足")
             return {"overview":"学习需要练习。","chapters":[{"title":"学习方法","summary":"通过练习检查理解","source_segment_ids":["w0-s0","w1-s0","w2-s0"]}],"knowledge_points":[],"limitations":[],"schema_version":1}
-    class FinishedProcess:
-        returncode=0
-        def poll(self):return 0
+    class FakeSession:
+        """Stands in for the resident alignment interpreter."""
+        def __init__(self,*args,**kwargs):self.ready_at=None;self.started_at=0.0
+        def init(self):self.ready_at=1.0
+        def configure(self,**kwargs):pass
+        def align(self,item,output,check_cancel=None):
+            return {"segments":[{"id":f"w{item['idx']}-s0","text":"学习需要练习。","alignment":"aligned",
+                                 "start_seconds":item["start"]+.1,"end_seconds":item["start"]+5}],
+                    "language":"zh","elapsed_seconds":.1}
+        def close(self):pass
     monkeypatch.setattr(summary_worker,"DeepSeek",FakeAI)
-    monkeypatch.setattr(summary_worker.subprocess,"Popen",lambda *args,**kwargs:FinishedProcess())
+    monkeypatch.setattr(summary_worker,"AlignmentSession",FakeSession)
     req={"id":sid,"db":str(service.settings.db_path),"work":str(root),"source":artifact["path"],"budget":5,"models":"models","alignment_python":"python","ffmpeg":"ffmpeg"}
     with pytest.raises(SummaryError):summary_worker.run(req)
     assert len(calls)==3
@@ -377,6 +383,7 @@ def test_alignment_memory_error_classification():
 
 def test_alignment_oom_retries_smaller_chunks_and_preserves_paid_asr(state, monkeypatch):
     from app import summary_worker
+    from app.alignment_session import AlignmentError
     from app.summary_ai import SummaryError
     row=create(state);_,service,artifact,_=state;sid=row["id"]
     root=service.root/sid;root.mkdir();(root/"preview.m4a").write_bytes(b"preview")
@@ -389,23 +396,22 @@ def test_alignment_oom_retries_smaller_chunks_and_preserves_paid_asr(state, monk
         def check_cancel(self):pass
         def transcribe(self,*args):pytest.fail("cached ASR must not be billed again")
         def complete(self,*args):pytest.fail("failed alignment must not trigger paid notes")
-    class OOMProcess:
-        returncode=3
-        def poll(self):return 3
-    requests=[]
-    def spawn(args,**kwargs):
-        requests.append(json.loads(Path(args[-1]).read_text(encoding="utf-8")))
-        assert "DEEPSEEK_API_KEY" not in kwargs["env"]
-        assert kwargs["env"]["OMP_NUM_THREADS"] == "1"
-        return OOMProcess()
+    chunks=[]
+    class OOMSession:
+        ready_at=None;started_at=0.0
+        def __init__(self,*args,**kwargs):pass
+        def init(self):self.ready_at=1.0
+        def configure(self,*,ctc_chunk_seconds):chunks.append(ctc_chunk_seconds)
+        def align(self,item,output,check_cancel=None):
+            raise AlignmentError("alignment_memory","DefaultCPUAllocator: not enough memory")
+        def close(self):pass
     monkeypatch.setattr(summary_worker,"DeepSeek",OfflineAI)
-    monkeypatch.setattr(summary_worker.subprocess,"Popen",spawn)
+    monkeypatch.setattr(summary_worker,"AlignmentSession",OOMSession)
     req={"id":sid,"db":str(service.settings.db_path),"work":str(root),"source":artifact["path"],
          "budget":5,"models":"models","alignment_python":"python","ffmpeg":"ffmpeg"}
     with pytest.raises(SummaryError) as error:summary_worker.run(req)
     assert error.value.code == "alignment_memory"
-    assert [r["ctc_chunk_seconds"] for r in requests] == [5,3,3]
-    assert all(r["chunked_ctc"] and r["cpu_int8"] and r["cpu_threads"] == 1 for r in requests)
+    assert chunks == [5,3,3]
     assert len(service.store.windows(sid)) == 3
     assert all(w["text"] == "已有付费转录" for w in service.store.windows(sid))
 

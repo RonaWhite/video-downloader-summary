@@ -95,6 +95,9 @@ class Store:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         conn = self._conn()
         conn.executescript(SCHEMA)
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(analyses)")}
+        if "meta_json" not in columns:
+            conn.execute("ALTER TABLE analyses ADD COLUMN meta_json TEXT")
 
     # ---------------- analyses ----------------
     def artifact_retained(self, artifact_id: str) -> bool:
@@ -123,13 +126,14 @@ class Store:
     def finish_analysis_success(self, analysis_id: str, data: dict[str, Any]) -> None:
         self._conn().execute(
             "UPDATE analyses SET status='succeeded', title=?, uploader=?, duration=?, extractor=?,"
-            " options_json=?, error_code=NULL, error_message=NULL, updated_at=? WHERE id=?",
+            " options_json=?, meta_json=?, error_code=NULL, error_message=NULL, updated_at=? WHERE id=?",
             (
                 data["title"],
                 data.get("uploader"),
                 data.get("duration"),
                 data.get("extractor"),
                 json.dumps(data["options"], ensure_ascii=False),
+                json.dumps(data.get("meta") or {}, ensure_ascii=False),
                 time.time(),
                 analysis_id,
             ),

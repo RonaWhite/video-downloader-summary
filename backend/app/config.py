@@ -61,6 +61,8 @@ class Settings:
     summary_model: str = "deepseek-flash"
     summary_budget: float = 5.0
     summary_max_duration: float = 14400.0
+    summary_asr_concurrency: int = 4
+    summary_notes_concurrency: int = 3
     alignment_python: str = "E:/Codex产物/视频下载与总结器/alignment-env/Scripts/python.exe"
     alignment_models: str = "E:/Codex产物/模型缓存/视频总结对齐"
 
@@ -90,6 +92,8 @@ class Settings:
             summary_model=os.environ.get("CLIPSAVE_SUMMARY_MODEL", "deepseek-flash"),
             summary_budget=max(0.01, _env_float("CLIPSAVE_SUMMARY_BUDGET", 5.0)),
             summary_max_duration=_env_float("CLIPSAVE_SUMMARY_MAX_DURATION", 14400.0),
+            summary_asr_concurrency=max(1, _env_int("CLIPSAVE_SUMMARY_ASR_CONCURRENCY", 4)),
+            summary_notes_concurrency=max(1, _env_int("CLIPSAVE_SUMMARY_NOTES_CONCURRENCY", 3)),
             alignment_python=os.environ.get("CLIPSAVE_ALIGNMENT_PYTHON", cls.alignment_python),
             alignment_models=os.environ.get("CLIPSAVE_ALIGNMENT_MODELS", cls.alignment_models),
         )

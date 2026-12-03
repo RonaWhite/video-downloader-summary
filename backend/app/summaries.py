@@ -343,7 +343,9 @@ class Summaries:
         artifact = self.store.get_artifact(row["artifact_id"], row["session_id"]) or {}
         request = {"id": sid, "db": str(self.settings.db_path), "work": str(root), "source": artifact.get("path", ""),
             "models": self.settings.alignment_models, "alignment_python": self.settings.alignment_python,
-            "budget": self.settings.summary_budget, "ffmpeg": shutil.which("ffmpeg") or "ffmpeg"}
+            "budget": self.settings.summary_budget, "ffmpeg": shutil.which("ffmpeg") or "ffmpeg",
+            "asr_concurrency": self.settings.summary_asr_concurrency,
+            "notes_concurrency": self.settings.summary_notes_concurrency}
         path = root / "request.json"
         path.write_text(json.dumps(request, ensure_ascii=False), encoding="utf-8")
         env = dict(os.environ)

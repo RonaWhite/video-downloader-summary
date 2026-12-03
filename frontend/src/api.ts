@@ -46,6 +46,18 @@ export interface ApiFailure {
   retryable: boolean;
 }
 
+export interface AnalysisMeta {
+  thumbnail_url: string | null;
+  description: string | null;
+  view_count: number | null;
+  like_count: number | null;
+  comment_count: number | null;
+  upload_date: string | null;
+  tags: string[];
+  channel: string | null;
+  webpage_url: string | null;
+}
+
 export interface Analysis {
   id: string;
   url: string;
@@ -56,6 +68,7 @@ export interface Analysis {
   duration_seconds: number | null;
   extractor: string | null;
   options: MediaOption[];
+  meta: AnalysisMeta;
   error: ApiFailure | null;
   created_at: string | null;
   updated_at: string | null;

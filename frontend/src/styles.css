@@ -812,6 +812,101 @@ a {
   gap: 12px;
 }
 
+/* ---------- 解析信息：封面 / 简介 / 互动数据 ---------- */
+
+.analysis__head {
+  flex-wrap: wrap;
+}
+
+.analysis__headline {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.analysis__thumb {
+  flex: 0 0 auto;
+  width: 148px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: linear-gradient(135deg, #f4e7da, #efe0d0);
+}
+
+.analysis__thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.analysis__extra {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: -2px;
+}
+
+.analysis__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.analysis__stats > span {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.035);
+}
+
+.analysis__desc {
+  position: relative;
+}
+
+.analysis__desc p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.analysis__desc.is-open p {
+  display: block;
+  -webkit-line-clamp: none;
+  overflow: visible;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.analysis__desc-toggle {
+  margin-top: 4px;
+}
+
+.analysis__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip--tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--paper, #fffdfa);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
 .section-label {
   display: flex;
   align-items: baseline;
@@ -1786,6 +1881,36 @@ a {
 .note-limitations h3 {
   font-size: 13px;
   margin-bottom: 8px;
+}
+.note-section-title {
+  font-size: 13px;
+  margin: 28px 0 8px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+}
+.note-mindmap {
+  min-height: 420px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+  overflow: hidden;
+  color: var(--ink);
+}
+.note-mindmap .markmap {
+  --markmap-text-color: var(--ink);
+  --markmap-a-color: var(--primary);
+  --markmap-a-hover-color: var(--primary-strong);
+  --markmap-code-bg: var(--accent-soft);
+  --markmap-code-color: var(--ink-soft);
+  --markmap-circle-open-bg: var(--surface);
+  --markmap-font: 400 14px/20px var(--font-sans);
+}
+.note-mindmap__svg {
+  display: block;
+  min-height: 420px;
+  width: 100%;
 }
 .knowledge-card {
   padding: 22px 0;

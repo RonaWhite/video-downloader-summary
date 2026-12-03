@@ -1,4 +1,10 @@
-"""Checkpointed cloud transcription -> WhisperX alignment -> learning notes."""
+"""Checkpointed cloud transcription -> WhisperX alignment -> learning notes.
+
+The transcription and alignment stages run as a pipeline: every window is sent
+to the resident WhisperX session as soon as its transcript arrives, so the
+acoustic model is loaded once per summary instead of once per batch of windows,
+and cloud transcription overlaps with local alignment.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -6,11 +12,14 @@ import html
 import json
 import os
 from pathlib import Path
+import queue
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from .alignment_session import AlignmentError, AlignmentSession
 from .processes import CREATE_NO_WINDOW
 from .summary_ai import DeepSeek, SummaryError
 from .summary_store import SummaryStore, WINDOW_SECONDS
@@ -39,6 +48,14 @@ def alignment_failure(returncode: int) -> SummaryError:
     if returncode == 3:
         return SummaryError("alignment_memory", "本机对齐内存不足。请关闭占用内存较多的程序后重试；已保存的转录会复用，不会重复付费转写。")
     return SummaryError("alignment_failed", "本机 WhisperX 对齐进程异常退出，已保留转录和对齐进度。请重试；已保存的转录不会重复付费转写。")
+
+
+def alignment_error(exc: AlignmentError) -> SummaryError:
+    if exc.code == "alignment_memory":
+        return SummaryError("alignment_memory",
+            "本机对齐内存不足。请关闭占用内存较多的程序后重试；已保存的转录会复用，不会重复付费转写。")
+    return SummaryError("alignment_failed",
+        "本机 WhisperX 对齐进程异常退出，已保留转录和对齐进度。请重试；已保存的转录不会重复付费转写。")
 
 
 def run(req: dict) -> None:
@@ -85,97 +102,176 @@ def run(req: dict) -> None:
             ffmpeg(["-i", str(source), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "aac", "-b:a", "64k", str(preview)])
         if preview.exists():
             store._conn().execute("UPDATE summaries SET media_expires_at=? WHERE id=?", (time.time() + 86400, sid))
-        def transcribe_window(idx):
+
+        def window_audio(idx: int, start: float, end: float) -> Path:
+            wav = root / f"window-{idx}.wav"
+            if not wav.is_file():
+                if not source.is_file() and not preview.is_file():
+                    raise SummaryError("source_expired", "源媒体不可用且转录尚未完成，请重新下载相同文件。")
+                # Cut from the 16 kHz mono preview when available: it is already
+                # the exact format the aligner needs and cheaper to decode.
+                origin = preview if preview.is_file() else source
+                ffmpeg(["-ss", str(start), "-i", str(origin), "-t", str(end-start), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
+            return wav
+
+        def transcribe_window(idx: int) -> str | None:
+            """Return new transcript text, or None when no new audio work was needed."""
             ai.check_cancel()
             start, end = idx * WINDOW_SECONDS, min(duration, (idx + 1) * WINDOW_SECONDS)
-            wav = root / f"window-{idx}.wav"
             window = cached.get(idx, {})
-            # Aligned windows no longer need their original audio.
-            if window.get("segments_json"):
-                return
-            if window.get("text") == "":
-                return
-            if not wav.is_file():
-                if not source.is_file():
-                    raise SummaryError("source_expired", "源媒体不可用且转录尚未完成，请重新下载相同文件。")
-                ffmpeg(["-ss", str(start), "-i", str(source), "-t", str(end-start), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
-            if window.get("text") is None:
-                data = ai.transcribe(wav, end-start)
-                text = str(data.get("text") or "").strip()
-                store._conn().execute("INSERT INTO summary_windows(summary_id,idx,start,end,text,request_id) VALUES(?,?,?,?,?,?) "
-                    "ON CONFLICT(summary_id,idx) DO UPDATE SET text=excluded.text,request_id=excluded.request_id",
-                    (sid, idx, start, end, text, str(data.get("request_id") or "")[:200]))
-        completed = 0
-        store.update(sid, "transcribing", {"completed": 0, "total": windows})
-        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="asr") as executor:
-            futures = [executor.submit(transcribe_window, idx) for idx in range(windows)]
+            # Already transcribed (queued for alignment before the pool started) or
+            # already aligned: never pay for or re-queue the same window twice.
+            if window.get("segments_json") or window.get("text") is not None:
+                return None
+            wav = window_audio(idx, start, end)
+            data = ai.transcribe(wav, end - start)
+            text = str(data.get("text") or "").strip()
+            store._conn().execute("INSERT INTO summary_windows(summary_id,idx,start,end,text,request_id) VALUES(?,?,?,?,?,?) "
+                "ON CONFLICT(summary_id,idx) DO UPDATE SET text=excluded.text,request_id=excluded.request_id",
+                (sid, idx, start, end, text, str(data.get("request_id") or "")[:200]))
+            cached[idx] = {**window, "idx": idx, "start": start, "end": end, "text": text}
+            return text
+
+        total_asr = windows
+        asr_done = sum(1 for i in range(windows) if (cached.get(i) or {}).get("text") is not None)
+
+        # ---- pipeline: cloud transcription feeds a resident alignment session ----
+        align_queue: queue.Queue[int | None] = queue.Queue()
+        progress_lock = threading.Lock()
+        counters = {"asr": asr_done, "asr_total": total_asr, "aligned": 0, "align_total": None}
+        failures: list[BaseException] = []
+
+        def report() -> None:
+            with progress_lock:
+                asr, asr_total, aligned, align_total = (
+                    counters["asr"], counters["asr_total"], counters["aligned"], counters["align_total"])
+            if asr < asr_total:
+                store.update(sid, "transcribing", {"completed": asr, "total": asr_total})
+            elif align_total is not None:
+                store.update(sid, "aligning", {"completed": aligned, "total": max(align_total, aligned)})
+
+        session = AlignmentSession(req["alignment_python"], req["models"], root)
+        session_ready = threading.Event()
+
+        def warm_session() -> None:
+            # Pay torch/whisperx import + model load while cloud ASR is running.
             try:
-                for future in as_completed(futures):
-                    future.result()
-                    completed += 1
-                    store.update(sid, "transcribing", {"completed": completed, "total": windows})
-            except BaseException:
-                for future in futures:
-                    future.cancel()
-                raise
+                session.init()
+            except BaseException as exc:  # noqa: BLE001 - surfaced by the aligner
+                failures.append(exc)
+            finally:
+                session_ready.set()
+
+        def persist(idx: int, segments: list[dict]) -> None:
+            store._conn().execute("UPDATE summary_windows SET segments_json=? WHERE summary_id=? AND idx=?",
+                (json.dumps(segments, ensure_ascii=False), sid, idx))
+            with progress_lock:
+                counters["aligned"] += 1
+            report()
+
+        def align_one(item: dict) -> None:
+            idx = item["idx"]
+            output = root / f"alignment-{idx}.json"
+            chunk = 5
+            for attempt in range(3):
+                session_ready.wait()
+                if failures:
+                    raise failures[0]
+                ai.check_cancel()
+                if session.ready_at is None:
+                    session.init()
+                try:
+                    session.configure(ctc_chunk_seconds=chunk)
+                    data = session.align(item, output, check_cancel=ai.check_cancel)
+                except AlignmentError as exc:
+                    if exc.code == "alignment_memory" and attempt < 2:
+                        # Smaller acoustic chunks trade a little precision margin
+                        # for fitting in memory; no paid work is repeated.
+                        chunk = 3
+                        print(f"Alignment OOM on window {idx}; retrying with smaller chunks", flush=True)
+                        continue
+                    if exc.code == "alignment_window_failed" and attempt < 2:
+                        # A single bad window is usually an audio/transcript
+                        # mismatch; the warm session stays usable for the rest.
+                        print(f"Alignment failed on window {idx}: {exc.message}", flush=True)
+                        time.sleep(1)
+                        continue
+                    raise alignment_error(exc) from None
+                save_json(output, {"segments": data["segments"], "language": data["language"],
+                                   "elapsed_seconds": data["elapsed_seconds"]})
+                persist(idx, data["segments"])
+                return
+
+        def aligner() -> None:
+            while True:
+                idx = align_queue.get()
+                try:
+                    if idx is None:
+                        return
+                    if failures:
+                        continue
+                    window = cached.get(idx) or {}
+                    text = window.get("text")
+                    start = window.get("start", idx * WINDOW_SECONDS)
+                    if text is None:
+                        rows = {w["idx"]: w for w in store.windows(sid)}
+                        window = rows.get(idx) or {}
+                        text, start = window.get("text"), window.get("start", idx * WINDOW_SECONDS)
+                    if not text:
+                        continue
+                    # A retry reuses paid transcripts while the scratch audio of
+                    # the failed attempt is already gone, so the window has to be
+                    # cut again before it can be aligned.
+                    end = min(duration, (idx + 1) * WINDOW_SECONDS)
+                    audio = window_audio(idx, start, end)
+                    align_one({"idx": idx, "start": start, "text": text, "audio": str(audio)})
+                except BaseException as exc:  # noqa: BLE001 - re-raised on the main thread
+                    failures.append(exc)
+                finally:
+                    align_queue.task_done()
+
+        warm = threading.Thread(target=warm_session, name="align-warm", daemon=True)
+        align_thread = threading.Thread(target=aligner, name="aligner", daemon=True)
+        warm.start()
+        align_thread.start()
+        try:
+            # Windows already transcribed by an earlier attempt go straight to alignment.
+            for w in cached.values():
+                if w.get("text") and not w.get("segments_json"):
+                    align_queue.put(w["idx"])
+            with progress_lock:
+                counters["align_total"] = sum(1 for w in cached.values() if w.get("text"))
+                counters["aligned"] = sum(1 for w in cached.values() if w.get("segments_json"))
+            report()
+            with ThreadPoolExecutor(max_workers=max(1, int(req.get("asr_concurrency", 4))),
+                                    thread_name_prefix="asr") as executor:
+                futures = {idx: executor.submit(transcribe_window, idx) for idx in range(windows)}
+                owner = {f: idx for idx, f in futures.items()}
+                try:
+                    for future in as_completed(futures.values()):
+                        text = future.result()
+                        with progress_lock:
+                            counters["asr"] += 1
+                            if text:
+                                counters["align_total"] = (counters["align_total"] or 0) + 1
+                        report()
+                        if text:
+                            align_queue.put(owner[future])
+                except BaseException:
+                    for future in futures.values():
+                        future.cancel()
+                    raise
+        finally:
+            align_queue.put(None)
+            align_thread.join()
+            session.close()
+        if failures:
+            raise failures[0]
+
         transcribed = store.windows(sid)
         nonempty = [w for w in transcribed if w.get("text")]
         if not nonempty:
             raise SummaryError("transcription_empty", "未识别到可用讲解内容，音频可能为静音或音乐。")
-
-        store.update(sid, "aligning", {"completed": sum(bool(w["segments_json"]) for w in transcribed), "total": len(nonempty)})
-        pending = []
-        for w in nonempty:
-            if not w["segments_json"]:
-                pending.append({"idx": w["idx"], "start": w["start"], "text": w["text"],
-                    "audio": str(root / f"window-{w['idx']}.wav"), "output": str(root / f"alignment-{w['idx']}.json")})
-        for batch_start in range(0, len(pending), 16):
-            batch = pending[batch_start:batch_start+16]
-            alignment_request = root / "alignment-request.json"
-            env = {k: v for k, v in os.environ.items() if k not in {"DEEPSEEK_API_KEY", "CLIPSAVE_SECRET_FILE"}}
-            env.update(HF_HOME=req["models"], HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
-                NLTK_DATA=str(Path(req["models"]) / "nltk"), TORCH_HOME=str(Path(req["models"]) / "torch"),
-                TEMP=str(root), TMP=str(root), PYTHONDONTWRITEBYTECODE="1",
-                OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
-            for local_attempt in range(3):
-                ai.check_cancel()
-                save_json(alignment_request, {"models": req["models"], "windows": batch,
-                    "cpu_int8": True, "cpu_threads": 1, "chunked_ctc": True,
-                    "ctc_chunk_seconds": 5 if local_attempt == 0 else 3})
-                with (root / "alignment.log").open("ab") as log:
-                    persisted: set[int] = set()
-                    proc = subprocess.Popen([req["alignment_python"], "-B", "-m", "app.alignment_worker", str(alignment_request)],
-                        env=env, stdout=log, stderr=subprocess.STDOUT,
-                        creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0)
-                    try:
-                        while proc.poll() is None:
-                            ai.check_cancel()
-                            for item in batch:
-                                out = Path(item["output"])
-                                if item["idx"] not in persisted and out.exists():
-                                    data = json.loads(out.read_text(encoding="utf-8"))
-                                    store._conn().execute("UPDATE summary_windows SET segments_json=? WHERE summary_id=? AND idx=?",
-                                        (json.dumps(data["segments"], ensure_ascii=False), sid, item["idx"]))
-                                    persisted.add(item["idx"])
-                                    store.update(sid, "aligning", {"completed": sum(bool(w["segments_json"]) for w in store.windows(sid) if w["text"]), "total": len(nonempty)})
-                            time.sleep(.5)
-                    finally:
-                        if proc.poll() is None:
-                            proc.terminate()
-                            proc.wait(timeout=10)
-                if proc.returncode == 0:
-                    break
-                print(f"Alignment batch exited with code {proc.returncode}; local attempt {local_attempt+1}", flush=True)
-                if proc.returncode == 3 or proc.returncode < 0 or proc.returncode >= 0x80000000:
-                    if local_attempt < 2:
-                        continue
-                raise alignment_failure(proc.returncode)
-            for item in batch:
-                out = Path(item["output"])
-                if out.is_file():
-                    data = json.loads(out.read_text(encoding="utf-8"))
-                    store._conn().execute("UPDATE summary_windows SET segments_json=? WHERE summary_id=? AND idx=?",
-                        (json.dumps(data["segments"], ensure_ascii=False), sid, item["idx"]))
 
         segments = store.segments(sid)
         if not segments or sum(s["alignment"] == "aligned" for s in segments) / len(segments) < .95:
@@ -208,11 +304,35 @@ def run(req: dict) -> None:
                     raise SummaryError("summary_invalid", "学习笔记结构或原文引用校验失败；转录已保留。") from None
         raise AssertionError()
 
-    results = []
-    for idx, chunk in enumerate(chunks):
+    results: list[dict | None] = [None] * len(chunks)
+    done = 0
+    done_lock = threading.Lock()
+
+    def generate_chunk(position: int, chunk) -> dict:
+        nonlocal done
         ids = {s["id"] for s in chunk.segments}
-        results.append(generate(messages(chunk.segments), [s for s in segments if s["id"] in ids]))
-        store.update(sid, "summarizing", {"completed": idx + 1, "total": len(chunks)})
+        result = generate(messages(chunk.segments), [s for s in segments if s["id"] in ids])
+        with done_lock:
+            done += 1
+            progress = done
+        store.update(sid, "summarizing", {"completed": progress, "total": len(chunks)})
+        return result
+
+    # Independent chunks can be generated in parallel; order is restored by index.
+    with ThreadPoolExecutor(max_workers=max(1, min(int(req.get("notes_concurrency", 3)), len(chunks))),
+                            thread_name_prefix="notes") as executor:
+        futures = {executor.submit(generate_chunk, i, c): i for i, c in enumerate(chunks)}
+        try:
+            for future in as_completed(futures):
+                results[futures[future]] = future.result()
+        except BaseException:
+            for future in futures:
+                future.cancel()
+            raise
+    ordered: list[dict] = [r for r in results if r is not None]
+    if len(ordered) != len(chunks):
+        raise SummaryError("summary_invalid", "部分笔记分块未生成，请重试；已生成的分块会复用。")
+    results = ordered
     while len(results) > 1:
         merged = []
         def merge_messages(texts, images=None, **kw):

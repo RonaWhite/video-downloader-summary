@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import threading
 import time
 
 import httpx
@@ -22,8 +23,28 @@ class DeepSeek:
     def __init__(self, store: SummaryStore, row: dict, budget: float, cancel: Path):
         self.store, self.row, self.budget, self.cancel = store, row, budget, cancel
         self.key = os.environ.get("DEEPSEEK_API_KEY", "")
+        self._client: httpx.Client | None = None
+        self._lock = threading.Lock()
         if not self.key:
             raise SummaryError("ai_not_configured", "请在本机后端配置 DeepSeek API key。")
+
+    def client(self) -> httpx.Client:
+        """One pooled client per summary: keep-alive avoids a TLS handshake per call.
+
+        A long video issues dozens of ASR uploads and several chat calls, so the
+        saved handshakes add up to seconds without changing the billed tokens.
+        """
+        with self._lock:
+            if self._client is None:
+                self._client = httpx.Client(follow_redirects=False, limits=httpx.Limits(
+                    max_connections=8, max_keepalive_connections=8))
+            return self._client
+
+    def close(self) -> None:
+        with self._lock:
+            client, self._client = self._client, None
+        if client is not None:
+            client.close()
 
     def check_cancel(self) -> None:
         if self.cancel.exists():
@@ -36,13 +57,15 @@ class DeepSeek:
             if rid is None:
                 raise SummaryError("budget_exceeded", "达到本次总结的费用预留上限；已完成内容已保存，可调整预算后重试。")
             try:
-                with httpx.Client(timeout=httpx.Timeout(300 if payload else 180, connect=10), follow_redirects=False) as client:
-                    headers = {"Authorization": "Bearer " + self.key}
-                    if audio:
-                        with audio.open("rb") as f:
-                            response = client.post("https://api.deepseek.com" + endpoint, headers=headers, files={"file": ("audio.wav", f, "audio/wav")})
-                    else:
-                        response = client.post("https://api.deepseek.com" + endpoint, headers=headers, json=payload)
+                client = self.client()
+                headers = {"Authorization": "Bearer " + self.key}
+                if audio:
+                    with audio.open("rb") as f:
+                        response = client.post("https://api.deepseek.com" + endpoint, headers=headers,
+                                               files={"file": ("audio.wav", f, "audio/wav")}, timeout=180)
+                else:
+                    response = client.post("https://api.deepseek.com" + endpoint, headers=headers,
+                                           json=payload, timeout=httpx.Timeout(300, connect=10))
             except httpx.HTTPError:
                 # Unknown outcome remains reserved; never claim a timeout was not billed.
                 if attempt == 2:

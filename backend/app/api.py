@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-from . import engine
+from . import engine, thumbnails
 from .config import Settings
 from .dto import RETRYABLE_CODES, analysis_dto, job_dto
 from .scheduler import Scheduler, SchedulerError
@@ -297,6 +297,33 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         if not row:
             raise HTTPException(status_code=404, detail="解析结果不存在")
         return JSONResponse(content=analysis_dto(row))
+
+    @app.get("/api/analyses/{analysis_id}/thumbnail")
+    def analysis_thumbnail(analysis_id: str, request: Request) -> FileResponse:
+        row = store.get_analysis(analysis_id, request.state.session_id)
+        if not row:
+            raise HTTPException(status_code=404, detail="解析结果不存在")
+        raw: dict[str, Any] = {}
+        if row.get("meta_json"):
+            try:
+                loaded = json.loads(row["meta_json"])
+                if isinstance(loaded, dict):
+                    raw = loaded
+            except (TypeError, ValueError):
+                raw = {}
+        url = raw.get("thumbnail")
+        if not isinstance(url, str) or not url:
+            raise HTTPException(status_code=404, detail="该视频没有可用封面")
+        target = thumbnails.cache_path(settings.media_dir, analysis_id, url)
+        try:
+            path, mime = thumbnails.fetch(url, target, settings.proxy)
+        except thumbnails.ThumbnailError as exc:
+            raise HTTPException(status_code=404, detail=exc.message) from exc
+        return FileResponse(
+            path,
+            media_type=mime,
+            headers={"Cache-Control": "private, max-age=86400"},
+        )
 
     @app.get("/api/jobs")
     def list_jobs(request: Request, limit: int = 50) -> dict[str, Any]:

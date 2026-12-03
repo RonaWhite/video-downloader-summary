@@ -36,6 +36,34 @@ def _public_option(option: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _public_meta(row: dict[str, Any]) -> dict[str, Any]:
+    """解析出的展示信息：只放行白名单字段，封面走服务端代理地址。"""
+    raw: dict[str, Any] = {}
+    if row.get("meta_json"):
+        try:
+            loaded = json.loads(row["meta_json"])
+            if isinstance(loaded, dict):
+                raw = loaded
+        except (TypeError, ValueError):
+            raw = {}
+    tags = raw.get("tags")
+    if not isinstance(tags, list):
+        tags = []
+    thumbnail = raw.get("thumbnail")
+    has_thumb = isinstance(thumbnail, str) and thumbnail.startswith(("http://", "https://"))
+    return {
+        "thumbnail_url": f"/api/analyses/{row['id']}/thumbnail" if has_thumb else None,
+        "description": raw.get("description") if isinstance(raw.get("description"), str) else None,
+        "view_count": raw.get("view_count"),
+        "like_count": raw.get("like_count"),
+        "comment_count": raw.get("comment_count"),
+        "upload_date": raw.get("upload_date") if isinstance(raw.get("upload_date"), str) else None,
+        "tags": [str(tag) for tag in tags][:10],
+        "channel": raw.get("channel") if isinstance(raw.get("channel"), str) else None,
+        "webpage_url": raw.get("webpage_url") if isinstance(raw.get("webpage_url"), str) else None,
+    }
+
+
 def analysis_dto(row: dict[str, Any]) -> dict[str, Any]:
     options = []
     if row.get("options_json"):
@@ -60,6 +88,7 @@ def analysis_dto(row: dict[str, Any]) -> dict[str, Any]:
         "duration_seconds": row.get("duration"),
         "extractor": row.get("extractor"),
         "options": options,
+        "meta": _public_meta(row),
         "error": error,
         "created_at": iso(row.get("created_at")),
         "updated_at": iso(row.get("updated_at")),

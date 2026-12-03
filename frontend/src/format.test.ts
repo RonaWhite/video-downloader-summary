@@ -4,6 +4,8 @@ import {
   analysisStatusLabel,
   detectPlatform,
   formatBytes,
+  formatCount,
+  formatDate,
   formatDuration,
   formatEta,
   formatExpiry,
@@ -164,5 +166,27 @@ describe("platformLabel", () => {
     const platforms = [{ id: "bilibili", label: "哔哩哔哩" }];
     expect(platformLabel("bilibili", platforms)).toBe("哔哩哔哩");
     expect(platformLabel("douyin", platforms)).toBe("douyin");
+  });
+});
+
+describe("formatCount", () => {
+  it("万 / 亿 分档", () => {
+    expect(formatCount(999)).toBe("999");
+    expect(formatCount(12_345)).toBe("1.2 万");
+    expect(formatCount(1_234_567)).toBe("123 万");
+    expect(formatCount(250_000_000)).toBe("2.5 亿");
+  });
+
+  it("空值与负数返回 null", () => {
+    expect(formatCount(null)).toBeNull();
+    expect(formatCount(undefined)).toBeNull();
+    expect(formatCount(-1)).toBeNull();
+  });
+});
+
+describe("formatDate", () => {
+  it("ISO 日期转本地短写法", () => {
+    expect(formatDate("2026-12-03")).toBe("2026-12-03");
+    expect(formatDate(null)).toBeNull();
   });
 });

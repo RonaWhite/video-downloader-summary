@@ -43,6 +43,30 @@ export function formatExpiry(iso?: string | null): string | null {
   return hours <= 0 ? "即将清理" : `${hours} 小时内有效`;
 }
 
+/** 播放量/点赞这类大数字，转成「12.3 万」。 */
+export function formatCount(value?: number | null): string | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  if (value < 10_000) return String(Math.round(value));
+  if (value < 100_000_000) {
+    const wan = value / 10_000;
+    return `${wan >= 100 ? Math.round(wan) : wan.toFixed(1)} 万`;
+  }
+  return `${(value / 100_000_000).toFixed(1)} 亿`;
+}
+
+/** 把 ISO 日期转成「2026-12-03」这种中文习惯的短写法。 */
+export function formatDate(iso?: string | null): string | null {
+  if (!iso) return null;
+  // 纯日期串按日历日直接返回，避免被时区偏移到前一天。
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, "0");
+  const d = String(parsed.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 const JOB_LABELS: Record<string, string> = {
   queued: "排队中",
   downloading: "下载中",

@@ -8,6 +8,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -247,6 +248,64 @@ def build_options(info: dict[str, Any]) -> list[dict[str, Any]]:
     return options
 
 
+def _count_of(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, float) and value >= 0:
+        return int(value)
+    return None
+
+
+def _upload_date(info: dict[str, Any]) -> str | None:
+    raw = info.get("upload_date")
+    if isinstance(raw, str) and len(raw) == 8 and raw.isdigit():
+        return f"{raw[0:4]}-{raw[4:6]}-{raw[6:8]}"
+    stamp = info.get("timestamp") or info.get("release_timestamp")
+    if isinstance(stamp, (int, float)) and stamp > 0:
+        try:
+            return datetime.fromtimestamp(float(stamp), tz=timezone.utc).strftime("%Y-%m-%d")
+        except (OverflowError, OSError, ValueError):
+            return None
+    return None
+
+
+def build_meta(info: dict[str, Any]) -> dict[str, Any]:
+    """解析额外的展示信息：封面、简介、互动数据、发布时间、标签。
+
+    只取白名单字段并做长度裁剪；封面仅保存源地址，由服务端代理拉取后本地缓存，
+    前端永远不直接访问源站（既避免防盗链，也不放宽 CSP）。
+    """
+    thumbnail = info.get("thumbnail")
+    if not isinstance(thumbnail, str) or not thumbnail.startswith(("http://", "https://")):
+        thumbnail = None
+        for item in info.get("thumbnails") or []:
+            if isinstance(item, dict) and isinstance(item.get("url"), str):
+                if item["url"].startswith(("http://", "https://")):
+                    thumbnail = item["url"]
+    description = info.get("description")
+    if isinstance(description, str):
+        description = description.strip()[:1000] or None
+        # 源站把空简介写成单个标点（B 站常见 "-"），按空处理，免得前端渲染一行横线。
+        if description and not any(ch.isalnum() for ch in description):
+            description = None
+    else:
+        description = None
+    tags = [str(tag).strip() for tag in (info.get("tags") or []) if str(tag).strip()][:10]
+    return {
+        "thumbnail": thumbnail,
+        "description": description,
+        "view_count": _count_of(info.get("view_count")),
+        "like_count": _count_of(info.get("like_count")),
+        "comment_count": _count_of(info.get("comment_count")),
+        "upload_date": _upload_date(info),
+        "tags": tags,
+        "channel": (info.get("channel") or info.get("uploader") or "")[:200] or None,
+        "webpage_url": (info.get("webpage_url") or "")[:2048] or None,
+    }
+
+
 def build_analysis(info: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(info, dict) or not info.get("id"):
         raise InputError("extract_failed", "未能从该链接解析到视频信息", retryable=True)
@@ -260,6 +319,7 @@ def build_analysis(info: dict[str, Any]) -> dict[str, Any]:
         "duration": round(float(info["duration"]), 2) if info.get("duration") else None,
         "extractor": (info.get("extractor_key") or info.get("extractor") or "")[:80] or None,
         "options": options,
+        "meta": build_meta(info),
     }
 
 

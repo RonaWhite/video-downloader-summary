@@ -471,6 +471,7 @@ class Scheduler:
                 "duration": running.result.get("duration"),
                 "extractor": running.result.get("extractor"),
                 "options": running.result.get("options") or [],
+                "meta": running.result.get("meta") or {},
             }
             self.store.finish_analysis_success(running.task_id, data)
         elif running.error:

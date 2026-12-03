@@ -3,6 +3,8 @@ import type { Analysis, MediaOption, Platform } from "../api";
 import {
   analysisStatusLabel,
   formatBytes,
+  formatCount,
+  formatDate,
   formatDuration,
   jobStatusTone,
   platformLabel,
@@ -95,10 +97,31 @@ export function AnalysisCard({
   const summarySize = formatBytes(selected?.approx_size);
   const [kind, setKind] = useState<"video" | "audio">("video");
   const [showAll, setShowAll] = useState(false);
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const [descOpen, setDescOpen] = useState(false);
   useEffect(() => {
     setKind(videoOptions.length ? "video" : "audio");
     setShowAll(false);
   }, [analysis.id, videoOptions.length]);
+  useEffect(() => {
+    setThumbFailed(false);
+    setDescOpen(false);
+  }, [analysis.id]);
+
+  const meta = analysis.meta;
+  const thumb = thumbFailed ? null : meta?.thumbnail_url ?? null;
+  const stats = [
+    meta?.view_count != null ? `播放 ${formatCount(meta.view_count)}` : null,
+    meta?.like_count != null ? `点赞 ${formatCount(meta.like_count)}` : null,
+    meta?.comment_count != null ? `评论 ${formatCount(meta.comment_count)}` : null,
+    meta?.upload_date ? `发布于 ${formatDate(meta.upload_date)}` : null,
+  ].filter(Boolean) as string[];
+  const rawDescription = meta?.description?.trim() ?? "";
+  // 源站常把空简介写成 "-" 或几个标点，这类占位不值得占一张卡片。
+  const description = /^[\s\-—–_.·、,，。]*$/.test(rawDescription)
+    ? null
+    : rawDescription;
+  const tags = meta?.tags ?? [];
   const visibleVideoOptions =
     showAll || videoOptions.length <= 4
       ? videoOptions
@@ -111,7 +134,18 @@ export function AnalysisCard({
       aria-live="polite"
     >
       <div className="analysis__head">
-        <div>
+        {thumb ? (
+          <div className="analysis__thumb">
+            <img
+              src={thumb}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              onError={() => setThumbFailed(true)}
+            />
+          </div>
+        ) : null}
+        <div className="analysis__headline">
           <p className="eyebrow eyebrow--small">
             解析结果 · {platformLabel(analysis.platform, platforms)}
           </p>
@@ -131,6 +165,42 @@ export function AnalysisCard({
           {analysisStatusLabel(analysis.status)}
         </Badge>
       </div>
+
+      {!pending && analysis.status === "succeeded" && (stats.length > 0 || description || tags.length > 0) ? (
+        <div className="analysis__extra">
+          {stats.length > 0 ? (
+            <p className="analysis__stats">
+              {stats.map((item) => (
+                <span key={item}>{item}</span>
+              ))}
+            </p>
+          ) : null}
+          {description ? (
+            <div className={`analysis__desc${descOpen ? " is-open" : ""}`}>
+              <p>{description}</p>
+              {description.length > 90 ? (
+                <button
+                  type="button"
+                  className="btn btn--quiet btn--small analysis__desc-toggle"
+                  aria-expanded={descOpen}
+                  onClick={() => setDescOpen((v) => !v)}
+                >
+                  {descOpen ? "收起简介" : "展开简介"}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {tags.length > 0 ? (
+            <div className="analysis__tags">
+              {tags.map((tag) => (
+                <span key={tag} className="chip chip--tag">
+                  {tag}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {pending ? (
         <div className="skeleton" aria-hidden="true">
