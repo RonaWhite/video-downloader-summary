@@ -10,7 +10,7 @@ describe("account presentation safeguards", () => {
     expect(html).toContain('aria-labelledby="account-title"');
     expect(html).toContain('aria-label="关闭账号窗口"');
     expect(html).toContain("本地开发测试");
-    expect(html).toContain("每日额度与会员尚未接入");
+    expect(html).toContain("每日免费额度已生效");
     expect(html).toContain("不发送真实邮件");
     expect(html).not.toContain("已发送邮件");
   });

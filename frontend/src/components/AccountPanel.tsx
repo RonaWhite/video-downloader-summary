@@ -126,7 +126,7 @@ export function AccountPanel() {
         <h2 id="account-title">{user && !credentialForm ? "我的账号" : titles[mode]}</h2>
         <button type="button" className="btn btn--quiet btn--small" disabled={busy} onClick={close} aria-label="关闭账号窗口">关闭</button>
       </header>
-      <p className="account-dev-note">本地开发测试 · 每日额度与会员尚未接入。不发送真实邮件，请勿使用重要账号的密码。</p>
+      <p className="account-dev-note">本地开发测试 · 每日免费额度已生效，会员与真实邮件尚未接入。不发送真实邮件，请勿使用重要账号的密码。</p>
       {statusError ? <div role="alert" className="notice notice--error">{statusError}
         <button className="btn btn--quiet btn--small" onClick={() => void refreshStatus()}>重试连接</button>
       </div> : null}
