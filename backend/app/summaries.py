@@ -52,6 +52,11 @@ class Summaries:
         self.last_cleanup = 0.0
         self.subtitle_lock = threading.Lock()
         self.media = MediaPreviews(self)
+        # Set by the app after billing is wired: returns True when this identity is a member.
+        self.member_check = None
+
+    def is_member(self, session: str) -> bool:
+        return bool(self.member_check and self.member_check(session))
 
     def status(self) -> dict:
         models = Path(self.settings.alignment_models)
@@ -66,7 +71,11 @@ class Summaries:
 
     def quota(self, session: str) -> dict:
         """Today's free generations for this identity (Cookie session or account owner)."""
-        return quota_snapshot(self.store._conn(), session, self.settings.summary_free_daily)
+        state = quota_snapshot(self.store._conn(), session, self.settings.summary_free_daily)
+        # 会员不限次数：这里只影响展示与拦截，计数仍照常记录，方便日后统计用量。
+        if self.member_check is not None and self.member_check(session):
+            return {**state, "limited": False, "member": True, "remaining": None}
+        return state
 
     def status_for(self, session: str) -> dict:
         return {**self.status(), "quota": self.quota(session)}
@@ -269,6 +278,8 @@ class Summaries:
             daily = self.quota(session)
             if daily["limited"] and daily["remaining"] <= 0:
                 raise SchedulerError("quota_exhausted", quota_message(daily["limit"]), 402)
+            # 会员不限次：仍然记录一次用量（便于日后统计），但不设上限。
+            quota_limit = 0 if self.is_member(session) else self.settings.summary_free_daily
             # 建行与扣次必须同生同死：额度不够时不能留下一条白跑的任务。
             conn = self.store._conn()
             conn.execute("BEGIN IMMEDIATE")
@@ -276,7 +287,7 @@ class Summaries:
                 row, fresh = self.store.create(session, artifact, payload, fingerprint, self.settings.summary_model)
                 if fresh:
                     # 提交即预占一次；失败或取消由 SummaryStore.finish 退还。
-                    charge_in_tx(conn, session, row["id"], self.settings.summary_free_daily)
+                    charge_in_tx(conn, session, row["id"], quota_limit)
                 conn.execute("COMMIT")
             except QuotaError as exc:
                 conn.execute("ROLLBACK")
@@ -320,7 +331,8 @@ class Summaries:
                 daily = self.quota(session)
                 if daily["limited"] and daily["remaining"] <= 0:
                     raise SchedulerError("quota_exhausted", quota_message(daily["limit"]), 402)
-                charge_in_tx(self.store._conn(), session, sid, self.settings.summary_free_daily)
+                retry_limit = 0 if self.is_member(session) else self.settings.summary_free_daily
+                charge_in_tx(self.store._conn(), session, sid, retry_limit)
                 windows = self.store.windows(sid)
                 if row.get("error_code") == "alignment_incomplete":
                     # Preserve paid ASR checkpoints; only recompute unreliable local alignment.

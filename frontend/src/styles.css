@@ -37,6 +37,17 @@
   .account-entry { font-size: 12px; padding: 7px 10px; }
 }
 
+/* Membership purchase dialog (one-off 30-day plan, no auto-renewal). */
+.btn.membership-entry { white-space: nowrap; min-height: 44px; }
+.membership-lede { color: var(--ink-soft); font-size: 14px; line-height: 1.7; }
+.membership-active { padding: 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--success-soft); }
+.membership-active > * + * { margin-top: 6px; }
+.membership-plan { padding: 16px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-soft); }
+.membership-plan > * + * { margin-top: 10px; }
+.membership-plan__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.membership-plan__price { font-size: 20px; font-weight: 700; color: var(--accent); }
+.membership-benefits { display: grid; gap: 6px; padding-left: 18px; font-size: 13.5px; line-height: 1.7; color: var(--ink-soft); list-style: disc; }
+
 :root {
   --bg: #fff8f2;
   --surface: #ffffff;

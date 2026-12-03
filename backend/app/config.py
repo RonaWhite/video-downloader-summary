@@ -69,6 +69,12 @@ class Settings:
     alignment_models: str = "E:/Codex产物/模型缓存/视频总结对齐"
     # Explicit local-development mode, never enabled on a public bind.
     auth_development_mode: bool = True
+    # 会员（Stripe）。密钥只从环境变量读，永不返回前端。
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+    billing_price_30d: int = 500  # 美分，默认 5.00
+    billing_currency: str = "usd"
+    billing_base: str = ""
 
     def validate_auth(self) -> None:
         if self.auth_development_mode:
@@ -109,6 +115,11 @@ class Settings:
             alignment_python=os.environ.get("CLIPSAVE_ALIGNMENT_PYTHON", cls.alignment_python),
             alignment_models=os.environ.get("CLIPSAVE_ALIGNMENT_MODELS", cls.alignment_models),
             auth_development_mode=os.environ.get("CLIPSAVE_AUTH_DEVELOPMENT_MODE", "1") == "1",
+            stripe_secret_key=(os.environ.get("STRIPE_SECRET_KEY") or "").strip(),
+            stripe_webhook_secret=(os.environ.get("STRIPE_WEBHOOK_SECRET") or "").strip(),
+            billing_price_30d=_env_int("CLIPSAVE_BILLING_PRICE_30D", 500),
+            billing_currency=(os.environ.get("CLIPSAVE_BILLING_CURRENCY") or "usd").strip().lower(),
+            billing_base=(os.environ.get("CLIPSAVE_BILLING_BASE") or "").strip(),
         )
 
     # ---- 派生路径 ----

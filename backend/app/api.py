@@ -26,6 +26,7 @@ from starlette.background import BackgroundTask
 
 from . import engine, thumbnails
 from .auth import Auth, AUTH_COOKIE, MAIL_COOKIE, install_auth_routes
+from .billing import Billing, BillingError, install_billing_routes
 from .config import Settings
 from .dto import RETRYABLE_CODES, analysis_dto, job_dto
 from .scheduler import Scheduler, SchedulerError
@@ -196,6 +197,10 @@ def build_app(settings: Settings | None = None) -> FastAPI:
     scheduler = Scheduler(settings, store)
     summaries = Summaries(settings, scheduler)
     auth = Auth(settings, scheduler, summaries)
+    billing = Billing(settings, auth)
+    billing.init_tables()
+    # 会员判定只暴露「这个身份是否在有效期内」，额度与拦截都走这里。
+    summaries.member_check = billing.is_member
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -219,6 +224,7 @@ def build_app(settings: Settings | None = None) -> FastAPI:
     app.state.scheduler = scheduler
     app.state.summaries = summaries
     app.state.auth = auth
+    app.state.billing = billing
 
     # Account claiming must not race an in-flight anonymous write, but ordinary
     # requests must keep running concurrently: only identity transitions wait.
@@ -319,6 +325,10 @@ def build_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(engine.InputError)
     async def _input_error(request: Request, exc: engine.InputError) -> JSONResponse:
         return _error(request, 400, exc.code, exc.message, exc.retryable)
+
+    @app.exception_handler(BillingError)
+    async def _billing_error(request: Request, exc: BillingError) -> JSONResponse:
+        return _error(request, exc.status, exc.code, exc.message, False)
 
     @app.exception_handler(HTTPException)
     async def _http_error(request: Request, exc: HTTPException) -> JSONResponse:
@@ -483,6 +493,7 @@ def build_app(settings: Settings | None = None) -> FastAPI:
 
     install_summary_routes(app, summaries)
     install_auth_routes(app, auth)
+    install_billing_routes(app, billing)
 
     if FRONTEND_DIST.exists():
         app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="app")

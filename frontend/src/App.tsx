@@ -15,6 +15,7 @@ import {
 import type { Analysis, Job, Platform } from "./api";
 import { AnalysisCard } from "./components/AnalysisCard";
 import { AccountPanel } from "./components/AccountPanel";
+import { MembershipPanel } from "./components/MembershipPanel";
 import { JobsPanel } from "./components/JobsPanel";
 import { LearningDesk } from "./components/LearningDesk";
 import {
@@ -440,6 +441,7 @@ export default function App() {
           </a>
         </nav>
         <div className="masthead__right">
+          <MembershipPanel />
           <AccountPanel />
         </div>
       </header>
