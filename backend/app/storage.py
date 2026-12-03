@@ -65,6 +65,9 @@ CREATE TABLE IF NOT EXISTS artifacts (
 CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_analyses_created ON analyses(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_artifacts_expires ON artifacts(expires_at);
+CREATE TABLE IF NOT EXISTS artifact_subtitles(
+ artifact_id TEXT PRIMARY KEY, media_sha256 TEXT NOT NULL, source_url TEXT NOT NULL,
+ duration REAL NOT NULL, payload_json TEXT NOT NULL, checked_at REAL NOT NULL);
 """
 
 
@@ -340,7 +343,21 @@ class Store:
         return [dict(row) for row in rows]
 
     def delete_artifact(self, artifact_id: str) -> None:
+        self._conn().execute("DELETE FROM artifact_subtitles WHERE artifact_id=?", (artifact_id,))
         self._conn().execute("DELETE FROM artifacts WHERE id=?", (artifact_id,))
+
+    def save_subtitles(self, artifact: dict, url: str, duration: float, payload: dict) -> None:
+        self._conn().execute("INSERT OR REPLACE INTO artifact_subtitles VALUES(?,?,?,?,?,?)",
+            (artifact["id"], artifact["sha256"], url, duration, json.dumps(payload, ensure_ascii=False), time.time()))
+
+    def cached_subtitles(self, artifact: dict, url: str, duration: float) -> dict | None:
+        row = self._conn().execute("SELECT * FROM artifact_subtitles WHERE artifact_id=?", (artifact["id"],)).fetchone()
+        if not row or row["media_sha256"] != artifact["sha256"] or row["source_url"] != url or abs(row["duration"] - duration) > 2:
+            return None
+        payload = json.loads(row["payload_json"])
+        if payload.get("kind") != "subtitle" and time.time() - row["checked_at"] > 3600:
+            return None
+        return payload
 
     def clear_artifact_reference(self, artifact_id: str) -> None:
         self._conn().execute(

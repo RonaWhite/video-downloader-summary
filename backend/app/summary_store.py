@@ -46,6 +46,8 @@ class SummaryStore(Store):
         columns = {r[1] for r in self._conn().execute("PRAGMA table_info(summaries)")}
         if "media_retained" not in columns:
             self._conn().execute("ALTER TABLE summaries ADD COLUMN media_retained INTEGER NOT NULL DEFAULT 1")
+        if "transcript_source_json" not in columns:
+            self._conn().execute("ALTER TABLE summaries ADD COLUMN transcript_source_json TEXT")
 
     def get(self, sid: str, session_id: str | None = None) -> dict[str, Any] | None:
         sql = "SELECT * FROM summaries WHERE id=?"
@@ -81,6 +83,9 @@ class SummaryStore(Store):
         result = dict(row)
         fresh = result["id"] == sid
         if fresh:
+            self._conn().execute("UPDATE summaries SET transcript_source_json=? WHERE id=?",
+                (json.dumps(payload.get("transcript_source") or {"kind": "asr"}, ensure_ascii=False), sid))
+            result = self.get(sid)
             self.attempt(sid)
         return result, fresh
 

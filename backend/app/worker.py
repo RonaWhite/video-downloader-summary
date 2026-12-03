@@ -408,6 +408,16 @@ def _download(req: dict[str, Any], events: EventWriter, log: _Logger) -> int:
         if option.get("kind") == "audio" and probe["has_video"]:
             raise RuntimeError("成品校验失败：音频文件含视频轨")
 
+        from .subtitles import ASR_SOURCE, probe_subtitles
+        probe["source_video_id"] = str(info.get("id") or "")
+        events.write({"t": "stage", "phase": "postprocessing", "processor": "subtitles", "status": "started"})
+        try:
+            subtitles = probe_subtitles(target_url, probe.get("duration") or 0, work_dir, req.get("proxy"), info.get("id"))
+        except Exception:
+            subtitles = {**ASR_SOURCE, "fallback_reason": "平台字幕获取失败，将使用语音识别。"}
+        if cancelled():
+            events.write({"t": "cancelled"})
+            return 3
         events.write(
             {
                 "t": "result",
@@ -416,6 +426,7 @@ def _download(req: dict[str, Any], events: EventWriter, log: _Logger) -> int:
                 "size": size,
                 "duration": probe.get("duration"),
                 "probe": probe,
+                "subtitles": subtitles,
             }
         )
         return 0

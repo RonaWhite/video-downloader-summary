@@ -485,7 +485,7 @@ export default function App() {
         </nav>
         <div className="masthead__right">
           <span className="quota-chip">
-            {ai?.configured && ai.alignment_ready
+            {ai?.configured
               ? "AI 总结已就绪"
               : "下载永久免费"}
           </span>
@@ -749,7 +749,15 @@ export default function App() {
             <h2 id="summary-confirm-title">生成学习总结</h2>
             <h3>{preview.title}</h3>
             <p>
-              音频及转录将发送到 DeepSeek，本机 WhisperX 为原文生成逐句定位。
+              {preview.transcript_source?.kind === "subtitle"
+                ? "已找到可用平台字幕。仅将字幕文字发送到 DeepSeek 生成笔记，直接使用平台时间戳，无需语音识别和本机对齐。"
+                : "未找到可用平台字幕。音频及转录将发送到 DeepSeek，本机 WhisperX 为原文生成逐句定位。"}
+            </p>
+            <p className="field-note">
+              来源：{preview.transcript_source?.label ?? "云端转写 · WhisperX 音频对齐"}
+              {preview.transcript_source?.language ? ` · ${preview.transcript_source.language}` : ""}
+              {preview.transcript_source?.subtitle_type === "automatic" ? " · 自动字幕可能存在识别错误" : ""}
+              {preview.transcript_source?.fallback_reason ? `。${preview.transcript_source.fallback_reason}` : ""}
             </p>
             <dl>
               <dt>转写费用估算</dt>
@@ -757,11 +765,11 @@ export default function App() {
               <dt>本次预算预留上限</dt>
               <dd>¥{preview.budget_yuan}（实际费用以服务商账单为准）</dd>
             </dl>
-            {ai && (!ai.configured || !ai.alignment_ready) ? (
+            {ai && (!ai.configured || (preview.requires_alignment !== false && !ai.alignment_ready)) ? (
               <p className="notice notice--error">{ai.detail}</p>
             ) : null}
             <p className="field-note">
-              笔记与关联的学习资料保留至主动清理，会占用本机磁盘。总结基于音频，不分析视频画面。
+              笔记与关联的学习资料保留至主动清理，会占用本机磁盘。总结基于字幕或音频转录，不分析视频画面。
             </p>
             <div className="note-toolbar">
               <button
@@ -773,7 +781,7 @@ export default function App() {
               </button>
               <button
                 className="btn btn--primary"
-                disabled={summaryBusy || !ai?.configured || !ai.alignment_ready}
+                disabled={summaryBusy || !ai?.configured || (preview.requires_alignment !== false && !ai.alignment_ready)}
                 onClick={() => {
                   void confirmSummary();
                 }}

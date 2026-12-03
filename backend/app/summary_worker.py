@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import os
 from pathlib import Path
@@ -64,105 +65,121 @@ def run(req: dict) -> None:
         if result.returncode:
             raise SummaryError("ffmpeg_failed", "音频提取失败，请检查成品文件是否可正常播放。")
 
-    if not preview.exists() and source.is_file():
-        ffmpeg(["-i", str(source), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "aac", "-b:a", "64k", str(preview)])
-    if preview.exists():
-        store._conn().execute("UPDATE summaries SET media_expires_at=? WHERE id=?", (time.time() + 86400, sid))
-    def transcribe_window(idx):
+    transcript_source = json.loads(row.get("transcript_source_json") or "{}")
+    if transcript_source.get("kind") == "subtitle":
         ai.check_cancel()
-        start, end = idx * WINDOW_SECONDS, min(duration, (idx + 1) * WINDOW_SECONDS)
-        wav = root / f"window-{idx}.wav"
-        window = cached.get(idx, {})
-        # Aligned windows no longer need their original audio.
-        if window.get("segments_json"):
-            return
-        if window.get("text") == "":
-            return
-        if not wav.is_file():
-            if not source.is_file():
-                raise SummaryError("source_expired", "源媒体不可用且转录尚未完成，请重新下载相同文件。")
-            ffmpeg(["-ss", str(start), "-i", str(source), "-t", str(end-start), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
-        if window.get("text") is None:
-            data = ai.transcribe(wav, end-start)
-            text = str(data.get("text") or "").strip()
-            store._conn().execute("INSERT INTO summary_windows(summary_id,idx,start,end,text,request_id) VALUES(?,?,?,?,?,?) "
-                "ON CONFLICT(summary_id,idx) DO UPDATE SET text=excluded.text,request_id=excluded.request_id",
-                (sid, idx, start, end, text, str(data.get("request_id") or "")[:200]))
-    completed = 0
-    store.update(sid, "transcribing", {"completed": 0, "total": windows})
-    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="asr") as executor:
-        futures = [executor.submit(transcribe_window, idx) for idx in range(windows)]
+        store.update(sid, "preparing", {"completed": 0, "total": 1, "detail": "读取与校验平台字幕"})
+        segments = transcript_source.get("segments") or []
+        # Frozen at confirmation; never silently switch a zero-ASR quote to paid ASR.
+        from .subtitles import parse_cues
         try:
-            for future in as_completed(futures):
-                future.result()
-                completed += 1
-                store.update(sid, "transcribing", {"completed": completed, "total": windows})
-        except BaseException:
-            for future in futures:
-                future.cancel()
-            raise
-    transcribed = store.windows(sid)
-    nonempty = [w for w in transcribed if w.get("text")]
-    if not nonempty:
-        raise SummaryError("transcription_empty", "未识别到可用讲解内容，音频可能为静音或音乐。")
-
-    store.update(sid, "aligning", {"completed": sum(bool(w["segments_json"]) for w in transcribed), "total": len(nonempty)})
-    pending = []
-    for w in nonempty:
-        if not w["segments_json"]:
-            pending.append({"idx": w["idx"], "start": w["start"], "text": w["text"],
-                "audio": str(root / f"window-{w['idx']}.wav"), "output": str(root / f"alignment-{w['idx']}.json")})
-    for batch_start in range(0, len(pending), 16):
-        batch = pending[batch_start:batch_start+16]
-        alignment_request = root / "alignment-request.json"
-        env = {k: v for k, v in os.environ.items() if k not in {"DEEPSEEK_API_KEY", "CLIPSAVE_SECRET_FILE"}}
-        env.update(HF_HOME=req["models"], HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
-            NLTK_DATA=str(Path(req["models"]) / "nltk"), TORCH_HOME=str(Path(req["models"]) / "torch"),
-            TEMP=str(root), TMP=str(root), PYTHONDONTWRITEBYTECODE="1",
-            OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
-        for local_attempt in range(3):
+            checked = parse_cues(json.dumps({"body": [{"from": s["start_seconds"], "to": s["end_seconds"], "content": html.escape(s["text"])} for s in segments]}), "json", duration)
+            if checked != segments:
+                raise ValueError("changed subtitle snapshot")
+        except Exception:
+            raise SummaryError("subtitle_invalid", "已确认的字幕无法通过校验，请重新生成预览；没有发起付费转写。") from None
+        store._conn().execute("INSERT OR REPLACE INTO summary_windows VALUES(?,0,0,?,?,NULL,?)",
+            (sid, duration, "\n".join(s["text"] for s in segments), json.dumps(segments, ensure_ascii=False)))
+    else:
+        if not preview.exists() and source.is_file():
+            ffmpeg(["-i", str(source), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "aac", "-b:a", "64k", str(preview)])
+        if preview.exists():
+            store._conn().execute("UPDATE summaries SET media_expires_at=? WHERE id=?", (time.time() + 86400, sid))
+        def transcribe_window(idx):
             ai.check_cancel()
-            save_json(alignment_request, {"models": req["models"], "windows": batch,
-                "cpu_int8": True, "cpu_threads": 1, "chunked_ctc": True,
-                "ctc_chunk_seconds": 5 if local_attempt == 0 else 3})
-            with (root / "alignment.log").open("ab") as log:
-                persisted: set[int] = set()
-                proc = subprocess.Popen([req["alignment_python"], "-B", "-m", "app.alignment_worker", str(alignment_request)],
-                    env=env, stdout=log, stderr=subprocess.STDOUT,
-                    creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0)
-                try:
-                    while proc.poll() is None:
-                        ai.check_cancel()
-                        for item in batch:
-                            out = Path(item["output"])
-                            if item["idx"] not in persisted and out.exists():
-                                data = json.loads(out.read_text(encoding="utf-8"))
-                                store._conn().execute("UPDATE summary_windows SET segments_json=? WHERE summary_id=? AND idx=?",
-                                    (json.dumps(data["segments"], ensure_ascii=False), sid, item["idx"]))
-                                persisted.add(item["idx"])
-                                store.update(sid, "aligning", {"completed": sum(bool(w["segments_json"]) for w in store.windows(sid) if w["text"]), "total": len(nonempty)})
-                        time.sleep(.5)
-                finally:
-                    if proc.poll() is None:
-                        proc.terminate()
-                        proc.wait(timeout=10)
-            if proc.returncode == 0:
-                break
-            print(f"Alignment batch exited with code {proc.returncode}; local attempt {local_attempt+1}", flush=True)
-            if proc.returncode == 3 or proc.returncode < 0 or proc.returncode >= 0x80000000:
-                if local_attempt < 2:
-                    continue
-            raise alignment_failure(proc.returncode)
-        for item in batch:
-            out = Path(item["output"])
-            if out.is_file():
-                data = json.loads(out.read_text(encoding="utf-8"))
-                store._conn().execute("UPDATE summary_windows SET segments_json=? WHERE summary_id=? AND idx=?",
-                    (json.dumps(data["segments"], ensure_ascii=False), sid, item["idx"]))
+            start, end = idx * WINDOW_SECONDS, min(duration, (idx + 1) * WINDOW_SECONDS)
+            wav = root / f"window-{idx}.wav"
+            window = cached.get(idx, {})
+            # Aligned windows no longer need their original audio.
+            if window.get("segments_json"):
+                return
+            if window.get("text") == "":
+                return
+            if not wav.is_file():
+                if not source.is_file():
+                    raise SummaryError("source_expired", "源媒体不可用且转录尚未完成，请重新下载相同文件。")
+                ffmpeg(["-ss", str(start), "-i", str(source), "-t", str(end-start), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)])
+            if window.get("text") is None:
+                data = ai.transcribe(wav, end-start)
+                text = str(data.get("text") or "").strip()
+                store._conn().execute("INSERT INTO summary_windows(summary_id,idx,start,end,text,request_id) VALUES(?,?,?,?,?,?) "
+                    "ON CONFLICT(summary_id,idx) DO UPDATE SET text=excluded.text,request_id=excluded.request_id",
+                    (sid, idx, start, end, text, str(data.get("request_id") or "")[:200]))
+        completed = 0
+        store.update(sid, "transcribing", {"completed": 0, "total": windows})
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="asr") as executor:
+            futures = [executor.submit(transcribe_window, idx) for idx in range(windows)]
+            try:
+                for future in as_completed(futures):
+                    future.result()
+                    completed += 1
+                    store.update(sid, "transcribing", {"completed": completed, "total": windows})
+            except BaseException:
+                for future in futures:
+                    future.cancel()
+                raise
+        transcribed = store.windows(sid)
+        nonempty = [w for w in transcribed if w.get("text")]
+        if not nonempty:
+            raise SummaryError("transcription_empty", "未识别到可用讲解内容，音频可能为静音或音乐。")
 
-    segments = store.segments(sid)
-    if not segments or sum(s["alignment"] == "aligned" for s in segments) / len(segments) < .95:
-        raise SummaryError("alignment_incomplete", "逐句对齐覆盖率未达到 95%，原文与已有定位已保留；未使用粗时间替代。")
+        store.update(sid, "aligning", {"completed": sum(bool(w["segments_json"]) for w in transcribed), "total": len(nonempty)})
+        pending = []
+        for w in nonempty:
+            if not w["segments_json"]:
+                pending.append({"idx": w["idx"], "start": w["start"], "text": w["text"],
+                    "audio": str(root / f"window-{w['idx']}.wav"), "output": str(root / f"alignment-{w['idx']}.json")})
+        for batch_start in range(0, len(pending), 16):
+            batch = pending[batch_start:batch_start+16]
+            alignment_request = root / "alignment-request.json"
+            env = {k: v for k, v in os.environ.items() if k not in {"DEEPSEEK_API_KEY", "CLIPSAVE_SECRET_FILE"}}
+            env.update(HF_HOME=req["models"], HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
+                NLTK_DATA=str(Path(req["models"]) / "nltk"), TORCH_HOME=str(Path(req["models"]) / "torch"),
+                TEMP=str(root), TMP=str(root), PYTHONDONTWRITEBYTECODE="1",
+                OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
+            for local_attempt in range(3):
+                ai.check_cancel()
+                save_json(alignment_request, {"models": req["models"], "windows": batch,
+                    "cpu_int8": True, "cpu_threads": 1, "chunked_ctc": True,
+                    "ctc_chunk_seconds": 5 if local_attempt == 0 else 3})
+                with (root / "alignment.log").open("ab") as log:
+                    persisted: set[int] = set()
+                    proc = subprocess.Popen([req["alignment_python"], "-B", "-m", "app.alignment_worker", str(alignment_request)],
+                        env=env, stdout=log, stderr=subprocess.STDOUT,
+                        creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0)
+                    try:
+                        while proc.poll() is None:
+                            ai.check_cancel()
+                            for item in batch:
+                                out = Path(item["output"])
+                                if item["idx"] not in persisted and out.exists():
+                                    data = json.loads(out.read_text(encoding="utf-8"))
+                                    store._conn().execute("UPDATE summary_windows SET segments_json=? WHERE summary_id=? AND idx=?",
+                                        (json.dumps(data["segments"], ensure_ascii=False), sid, item["idx"]))
+                                    persisted.add(item["idx"])
+                                    store.update(sid, "aligning", {"completed": sum(bool(w["segments_json"]) for w in store.windows(sid) if w["text"]), "total": len(nonempty)})
+                            time.sleep(.5)
+                    finally:
+                        if proc.poll() is None:
+                            proc.terminate()
+                            proc.wait(timeout=10)
+                if proc.returncode == 0:
+                    break
+                print(f"Alignment batch exited with code {proc.returncode}; local attempt {local_attempt+1}", flush=True)
+                if proc.returncode == 3 or proc.returncode < 0 or proc.returncode >= 0x80000000:
+                    if local_attempt < 2:
+                        continue
+                raise alignment_failure(proc.returncode)
+            for item in batch:
+                out = Path(item["output"])
+                if out.is_file():
+                    data = json.loads(out.read_text(encoding="utf-8"))
+                    store._conn().execute("UPDATE summary_windows SET segments_json=? WHERE summary_id=? AND idx=?",
+                        (json.dumps(data["segments"], ensure_ascii=False), sid, item["idx"]))
+
+        segments = store.segments(sid)
+        if not segments or sum(s["alignment"] == "aligned" for s in segments) / len(segments) < .95:
+            raise SummaryError("alignment_incomplete", "逐句对齐覆盖率未达到 95%，原文与已有定位已保留；未使用粗时间替代。")
 
     def messages(segs: list, images: list | None = None, **kw) -> list[dict]:
         return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": json.dumps({"title": row["title"], "segments": segs}, ensure_ascii=False)}]

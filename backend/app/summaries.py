@@ -23,6 +23,7 @@ from .summary_store import ACTIVE, SummaryStore, WINDOW_SECONDS
 from .summary_types import summary_dto
 from .worker import _probe
 from .summary_media import MediaPreviews
+from .subtitles import ASR_SOURCE, digest, probe_subtitles, public_source
 
 
 class ArtifactIn(BaseModel):
@@ -48,6 +49,7 @@ class Summaries:
         self.versions: dict[str, float] = {}
         self.lock = downloads._lock
         self.last_cleanup = 0.0
+        self.subtitle_lock = threading.Lock()
         self.media = MediaPreviews(self)
 
     def status(self) -> dict:
@@ -59,7 +61,7 @@ class Summaries:
         return {"provider": "DeepSeek", "configured": bool(os.environ.get("DEEPSEEK_API_KEY")),
                 "alignment_ready": ready, "model": self.settings.summary_model,
                 "max_duration_seconds": self.settings.summary_max_duration, "budget_yuan": self.settings.summary_budget,
-                "detail": "配置就绪，使用云端转写与本机逐句对齐。" if ready and os.environ.get("DEEPSEEK_API_KEY") else "需要后端 DeepSeek 密钥及本机对齐模型；运行项目的准备/启动脚本进行配置。"}
+                "detail": "优先使用平台字幕；无可用字幕时使用云端转写与本机对齐。" if ready and os.environ.get("DEEPSEEK_API_KEY") else "需要配置 DeepSeek 密钥；仅语音识别路线需要本机对齐模型。"}
 
     def start(self):
         self.store.recover()
@@ -184,6 +186,20 @@ class Summaries:
             self.downloads.begin_download(aid)
         try:
             probe = _probe(Path(artifact["path"]), self.settings.ffmpeg_location)
+            duration = probe.get("duration") or 0
+            job = self.store.get_job(artifact["job_id"], session) or {}
+            source = dict(ASR_SOURCE)
+            if probe.get("has_audio") and 0 < duration <= self.settings.summary_max_duration:
+                # Serialize probes outside the download lock, then recheck cache.
+                with self.subtitle_lock:
+                    source = self.store.cached_subtitles(artifact, job.get("url") or "", duration)
+                    if source is None:
+                        try:
+                            source = probe_subtitles(job.get("url") or "", duration, self.settings.work_dir, self.settings.proxy,
+                                json.loads(artifact.get("probe_json") or "{}").get("source_video_id"))
+                        except Exception:
+                            source = {**ASR_SOURCE, "fallback_reason": "平台字幕暂不可用，将使用语音识别。"}
+                        self.store.save_subtitles(artifact, job.get("url") or "", duration, source)
         except Exception:
             raise SchedulerError("media_invalid", "无法读取媒体信息，请检查成品是否可播放及 FFprobe 是否就绪。", 400) from None
         finally:
@@ -198,11 +214,13 @@ class Summaries:
         payload = {"preview_id": pid, "artifact_id": aid, "title": job.get("title") or artifact["filename"],
             "source_url": job.get("url"), "duration": duration, "duration_seconds": duration,
             "model": self.settings.summary_model, "sha256": artifact["sha256"],
-            "estimated_asr_yuan": round(duration * .78/3600, 4), "budget_yuan": self.settings.summary_budget,
+            "transcript_source": source, "source_digest": digest(source),
+            "requires_alignment": source["kind"] != "subtitle",
+            "estimated_asr_yuan": 0 if source["kind"] == "subtitle" else round(duration * .78/3600, 4), "budget_yuan": self.settings.summary_budget,
             "cloud_processing_required": True, "expires_at": time.time()+600}
         self.store._conn().execute("DELETE FROM summary_previews WHERE expires_at<?", (time.time(),))
         self.store._conn().execute("INSERT INTO summary_previews VALUES(?,?,?,?,?)", (pid, session, aid, json.dumps(payload, ensure_ascii=False), time.time()+600))
-        return payload
+        return {**payload, "transcript_source": public_source(source)}
 
     def submit(self, pid, session, confirmed):
         if not confirmed:
@@ -215,7 +233,13 @@ class Summaries:
             if payload["model"] != self.settings.summary_model:
                 raise SchedulerError("preview_expired", "模型配置已变化，请重新确认。", 409)
             artifact = self.source(preview["artifact_id"], session)
+            source = payload.get("transcript_source") or ASR_SOURCE
+            if payload.get("sha256") != artifact["sha256"] or payload.get("source_digest", digest(source)) != digest(source):
+                raise SchedulerError("preview_expired", "总结输入已变化，请重新确认。", 409)
             fingerprint = hashlib.sha256((artifact["sha256"] + self.settings.summary_model + f"whisperx-3.8.6-window{WINDOW_SECONDS}-zh-en-notes-v1").encode()).hexdigest()
+            if source["kind"] == "subtitle":
+                fingerprint = digest({"media": artifact["sha256"], "model": self.settings.summary_model,
+                                      "source": source, "pipeline": "subtitle-notes-v1"})
             prior = self.store._conn().execute("SELECT * FROM summaries WHERE session_id=? AND fingerprint=?", (session, fingerprint)).fetchone()
             if prior:
                 if prior["status"] in {"failed", "cancelled"}:
@@ -226,9 +250,9 @@ class Summaries:
             status = self.status()
             if not status["configured"]:
                 raise SchedulerError("ai_not_configured", "尚未配置后端 DeepSeek API key。", 409)
-            if not status["alignment_ready"]:
+            if source["kind"] != "subtitle" and not status["alignment_ready"]:
                 raise SchedulerError("model_not_ready", "本机对齐模型尚未就绪，请先运行准备脚本。", 409)
-            required = payload["duration"] * 40000 + 256 * 1024 * 1024
+            required = (0 if source["kind"] == "subtitle" else payload["duration"] * 40000) + 256 * 1024 * 1024
             if shutil.disk_usage(self.settings.data_dir).free < required:
                 raise SchedulerError("disk_full", "磁盘空间不足以保存任务音频与检查点，请清理后重试。", 507)
             count = self.store._conn().execute("SELECT COUNT(*) FROM summaries WHERE status NOT IN ('succeeded','failed','cancelled')").fetchone()[0]
@@ -261,7 +285,8 @@ class Summaries:
                 if self.running and self.running["id"] == sid:
                     raise SchedulerError("invalid_state", "正在结束上一次尝试，请稍后重试。", 409)
                 status = self.status()
-                if not status["configured"] or not status["alignment_ready"]:
+                subtitle_route = json.loads(row.get("transcript_source_json") or "{}").get("kind") == "subtitle"
+                if not status["configured"] or (not subtitle_route and not status["alignment_ready"]):
                     raise SchedulerError("model_not_ready", status["detail"], 409)
                 count = self.store._conn().execute("SELECT COUNT(*) FROM summaries WHERE status NOT IN ('succeeded','failed','cancelled')").fetchone()[0]
                 if count >= 10:
@@ -281,7 +306,7 @@ class Summaries:
                     not (self.root/sid/f"window-{i}.wav").is_file() and
                     (i not in by_index or by_index[i].get("text") != "")
                     for i in range(__import__("math").ceil(row["duration"] / WINDOW_SECONDS)))
-                if not complete and needs_source:
+                if not subtitle_route and not complete and needs_source:
                     artifact = self.source(row["artifact_id"], session)
                     self.downloads.begin_download(artifact["id"])
                     self.leases[sid] = artifact["id"]
@@ -514,7 +539,8 @@ def install_summary_routes(app, service: Summaries):
             lines += ["", "## 核心知识"]
             for point in result["knowledge_points"]:
                 lines += ["", "### "+point["title"], point["explanation"], evidence(point)]
-            lines += ["", "## 说明", "基于音频转录生成，请结合原文核对。", *result["limitations"]]
+            source = json.loads(row.get("transcript_source_json") or "null") or ASR_SOURCE
+            lines += ["", "## 说明", "文字与定位来源：" + source.get("label", ASR_SOURCE["label"]) + "。请结合原文核对。", *result["limitations"]]
             text, skipped = "\n".join(lines), 0
         else:
             raise SchedulerError("invalid_format", "不支持的导出格式。", 400)

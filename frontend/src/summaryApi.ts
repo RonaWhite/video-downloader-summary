@@ -22,6 +22,7 @@ export interface Notes {
   limitations: string[];
 }
 export interface Summary {
+  transcript_source?: TranscriptSource;
   id: string;
   artifact_id: string;
   title: string;
@@ -95,12 +96,21 @@ export interface AIStatus {
   budget_yuan: number;
 }
 export interface Preview {
+  transcript_source?: TranscriptSource;
+  requires_alignment?: boolean;
   preview_id: string;
   artifact_id: string;
   title: string;
   duration_seconds: number;
   estimated_asr_yuan: number;
   budget_yuan: number;
+}
+export interface TranscriptSource {
+  kind: "asr" | "subtitle";
+  label?: string;
+  language?: string;
+  subtitle_type?: "manual" | "automatic" | "unknown";
+  fallback_reason?: string;
 }
 export const aiStatus = () => request<AIStatus>("/api/ai/status");
 export const listSummaries = (cursor = "") =>
@@ -145,7 +155,7 @@ export const summaryActive = (status: string) =>
 export const stageLabel = (status: string) =>
   ({
     queued: "等待处理",
-    preparing: "提取音频",
+    preparing: "准备学习资料",
     transcribing: "云端转写",
     aligning: "逐句对齐",
     summarizing: "生成笔记",

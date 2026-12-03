@@ -554,7 +554,7 @@ class Scheduler:
         filename = Path(str(result.get("filename") or artifact_path.name)).name
         mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
         expires_at = time.time() + self.settings.retention_hours * 3600
-        return self.store.create_artifact(
+        artifact = self.store.create_artifact(
             job_id=job["id"],
             session_id=job["session_id"],
             path=str(artifact_path),
@@ -566,6 +566,12 @@ class Scheduler:
             probe=result.get("probe") or {},
             expires_at=expires_at,
         )
+        if result.get("subtitles"):
+            try:
+                self.store.save_subtitles(artifact, job["url"], result.get("duration") or 0, result["subtitles"])
+            except Exception:
+                pass  # Optional subtitle persistence must never invalidate downloaded media.
+        return artifact
 
     @staticmethod
     def _sha256(path: Path) -> str:

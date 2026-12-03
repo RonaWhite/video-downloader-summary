@@ -55,7 +55,9 @@ def validate_notes(data: dict, segments: list[dict]) -> dict:
 
 
 def summary_dto(row: dict, usage: dict | None = None) -> dict:
+    from .subtitles import ASR_SOURCE, public_source
     return {
+        "transcript_source": public_source(json.loads(row.get("transcript_source_json") or "null") or ASR_SOURCE),
         "id": row["id"], "artifact_id": row["artifact_id"], "title": row["title"],
         "source_url": row.get("source_url"), "duration_seconds": row["duration"], "model": row["model"],
         "status": row["status"], "progress": json.loads(row.get("progress_json") or "{}"),

@@ -596,7 +596,7 @@ export function LearningDesk({
             </header>
             {summaryActive(current.status) && (
               <div className="note-progress" role="status">
-                <strong>{stageLabel(current.status)}…</strong>
+                <strong>{current.status === "preparing" && current.transcript_source?.kind === "subtitle" ? "读取与校验平台字幕" : stageLabel(current.status)}…</strong>
                 <span>
                   {current.progress.total
                     ? `${current.progress.completed ?? 0} / ${current.progress.total}`
@@ -650,6 +650,10 @@ export function LearningDesk({
                 <p>
                   任务已用时 {formatDuration(current.elapsed_seconds) ?? "0:00"}
                   （含排队与重试等待） · {current.model}
+                </p>
+                <p>
+                  文字与定位：{current.transcript_source?.label ?? "云端转写 · WhisperX 音频对齐"}
+                  {current.transcript_source?.language ? ` · ${current.transcript_source.language}` : ""}
                 </p>
                 <p>
                   已请求 {current.usage.requests ?? 0} 次 · 费用预留 ¥
@@ -803,7 +807,7 @@ export function LearningDesk({
                   />
                   <div className="transcript-meta">
                     <span>
-                      已加载 {segments.length} / {total} 句 · 定位来自音频对齐
+                      已加载 {segments.length} / {total} 条 · {current.transcript_source?.kind === "subtitle" ? "定位来自平台字幕" : "定位来自音频对齐"}
                     </span>
                     {segments.length > 0 && (
                       <>
@@ -866,7 +870,7 @@ export function LearningDesk({
                   ))}
                   {!segments.length && (
                     <p className="learning-empty">
-                      {query ? "未找到匹配原文。" : "等待转写与对齐完成。"}
+                      {query ? "未找到匹配原文。" : current.transcript_source?.kind === "subtitle" ? "等待读取平台字幕。" : "等待转写与对齐完成。"}
                     </p>
                   )}
                   {next !== null && (

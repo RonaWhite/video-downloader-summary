@@ -20,6 +20,7 @@ from app.vendor.request_chunker import RequestChunker
 def state(tmp_path, monkeypatch):
     monkeypatch.setattr(Summaries, "start", lambda self: self.store.recover())
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-credential")
+    monkeypatch.setattr("app.summaries.probe_subtitles", lambda *a: {"kind": "asr", "label": "云端转写 · WhisperX 音频对齐"})
     models = tmp_path/"models";models.mkdir();(models/"ready.json").write_text("{}")
     for language in ("zh", "en"):
         (models/language).mkdir()
@@ -63,6 +64,111 @@ def test_status_never_exposes_key_or_paths(state):
     text=client.get("/api/ai/status").text
     assert "test-credential" not in text and "python.exe" not in text
     assert client.get("/api/ai/status").json()["alignment_ready"]
+
+
+def subtitle_input():
+    from app.subtitles import parse_cues
+    return {"kind": "subtitle", "label": "平台自动字幕", "language": "ai-zh", "subtitle_type": "automatic",
+            "timing_source": "platform_subtitle", "video_id": "BVtest",
+            "segments": parse_cues(json.dumps({"body": [
+                {"from": 1.25, "to": 28.75, "content": "学习需要练习。vector<T>；&amp;lt; 是转义示例。"},
+                {"from": 32, "to": 59.5, "content": "通过练习检查理解。"}]}), "json", 60)}
+
+
+def test_subtitle_preview_and_submission_without_alignment_models(state, monkeypatch):
+    client, service, artifact, _ = state
+    calls = []
+    monkeypatch.setattr("app.summaries.probe_subtitles", lambda *a: calls.append(a) or subtitle_input())
+    Path(service.settings.alignment_models, "ready.json").unlink()
+    preview = client.post("/api/summary-previews", json={"artifact_id": artifact["id"]}).json()
+    assert preview["estimated_asr_yuan"] == 0 and preview["requires_alignment"] is False
+    assert preview["transcript_source"]["kind"] == "subtitle"
+    assert "segments" not in preview["transcript_source"]
+    response = client.post("/api/summaries", json={"preview_id": preview["preview_id"], "cloud_processing_confirmed": True})
+    assert response.status_code == 202 and response.json()["transcript_source"]["kind"] == "subtitle"
+    again = client.post("/api/summary-previews", json={"artifact_id": artifact["id"]}).json()
+    assert len(calls) == 1 and again["estimated_asr_yuan"] == 0
+
+
+def test_subtitle_pipeline_skips_asr_ffmpeg_alignment_and_retry_uses_snapshot(state, monkeypatch):
+    from app import summary_worker
+    from app.summary_ai import SummaryError
+    client, service, artifact, _ = state
+    monkeypatch.setattr("app.summaries.probe_subtitles", lambda *a: subtitle_input())
+    row = create(state); sid = row["id"]
+    root = service.root / sid; root.mkdir()
+    fail = [True]
+    class AI:
+        def __init__(self, *a): pass
+        def check_cancel(self): pass
+        def transcribe(self, *a): pytest.fail("subtitles must never trigger ASR")
+        def complete(self, *a):
+            if fail[0]: raise SummaryError("ai_balance_insufficient", "余额不足")
+            return {"overview": "学习需要练习", "chapters": [{"title": "学习", "summary": "反馈", "source_segment_ids": ["sub-0", "sub-1"]}], "knowledge_points": [], "limitations": []}
+    monkeypatch.setattr(summary_worker, "DeepSeek", AI)
+    def forbidden(*a, **kw): pytest.fail("subtitles must skip FFmpeg and WhisperX")
+    monkeypatch.setattr(summary_worker.subprocess, "run", forbidden)
+    monkeypatch.setattr(summary_worker.subprocess, "Popen", forbidden)
+    req = {"id": sid, "db": str(service.settings.db_path), "work": str(root), "source": artifact["path"], "budget": 5}
+    with pytest.raises(SummaryError): summary_worker.run(req)
+    service.store.finish(sid, "failed", code="ai_balance_insufficient", message="余额不足")
+    service.release(sid)
+    Path(artifact["path"]).unlink()
+    Path(service.settings.alignment_models, "ready.json").unlink()
+    # Neither missing original media nor a changed subtitle cache can invalidate the frozen input.
+    service.store._conn().execute("DELETE FROM artifact_subtitles")
+    assert client.post(f"/api/summaries/{sid}/retry").status_code == 200
+    fail[0] = False
+    summary_worker.run(req)
+    result = service.store.get(sid)
+    assert result["status"] == "succeeded"
+    assert json.loads(result["result_json"])["chapters"][0]["start_seconds"] == 1.25
+    assert not (root / "preview.m4a").exists()
+    assert service.store.usage(sid)["audio_seconds"] == 0
+    assert "vector<T>；&lt;" in service.store.segments(sid)[0]["text"]
+    assert "平台自动字幕" in client.get(f"/api/summaries/{sid}/export").text
+    assert "00:00:01,250" in client.get(f"/api/summaries/{sid}/export?kind=transcript&format=srt").text
+
+
+def test_invalid_frozen_subtitles_never_fall_back_to_paid_asr(state, monkeypatch):
+    from app import summary_worker
+    from app.summary_ai import SummaryError
+    _, service, artifact, _ = state
+    monkeypatch.setattr("app.summaries.probe_subtitles", lambda *a: subtitle_input())
+    row = create(state); sid = row["id"]
+    broken = subtitle_input(); broken["segments"][0]["start_seconds"] = -1
+    service.store._conn().execute("UPDATE summaries SET transcript_source_json=? WHERE id=?", (json.dumps(broken), sid))
+    root = service.root / sid; root.mkdir()
+    class AI:
+        def __init__(self, *a): pass
+        def check_cancel(self): pass
+        def transcribe(self, *a): pytest.fail("no unconfirmed billing")
+        def complete(self, *a): pytest.fail("invalid input")
+    monkeypatch.setattr(summary_worker, "DeepSeek", AI)
+    with pytest.raises(SummaryError) as exc:
+        summary_worker.run({"id": sid, "db": str(service.settings.db_path), "work": str(root), "source": artifact["path"], "budget": 5})
+    assert exc.value.code == "subtitle_invalid" and service.store.usage(sid)["requests"] == 0
+
+
+def test_subtitle_probe_failure_falls_back_with_quote_and_alignment_requirement(state, monkeypatch):
+    client, service, artifact, _ = state
+    def unavailable(*a): raise OSError("network unavailable")
+    monkeypatch.setattr("app.summaries.probe_subtitles", unavailable)
+    Path(service.settings.alignment_models, "ready.json").unlink()
+    preview = client.post("/api/summary-previews", json={"artifact_id": artifact["id"]}).json()
+    assert preview["estimated_asr_yuan"] > 0 and preview["requires_alignment"] is True
+    assert preview["transcript_source"]["kind"] == "asr"
+    response = client.post("/api/summaries", json={"preview_id": preview["preview_id"], "cloud_processing_confirmed": True})
+    assert response.json()["error"]["code"] == "model_not_ready"
+
+
+def test_frozen_subtitle_confirmation_survives_cache_eviction(state, monkeypatch):
+    client, service, artifact, _ = state
+    monkeypatch.setattr("app.summaries.probe_subtitles", lambda *a: subtitle_input())
+    preview = client.post("/api/summary-previews", json={"artifact_id": artifact["id"]}).json()
+    service.store._conn().execute("DELETE FROM artifact_subtitles")
+    response = client.post("/api/summaries", json={"preview_id": preview["preview_id"], "cloud_processing_confirmed": True})
+    assert response.status_code == 202 and response.json()["transcript_source"]["kind"] == "subtitle"
 
 
 def test_confirmation_and_preview_scoping(state):

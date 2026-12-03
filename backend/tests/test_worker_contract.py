@@ -19,6 +19,7 @@ class Events:
 
 @pytest.fixture
 def download(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.subtitles.probe_subtitles", lambda *a: {"kind": "asr"})
     target = tmp_path / 'final.mp4'
     target.write_bytes(b'media')
     captured = {}
@@ -53,7 +54,8 @@ def test_selected_height_cannot_fall_back_to_unbounded_format(download):
     )
     probe.assert_called_once_with(target, None)
     assert events.items[-1]['t'] == 'result'
-    assert events.items[-2]['processor'] == 'verify'
+    assert events.items[-2]['processor'] == 'subtitles'
+    assert any(e.get('processor') == 'verify' for e in events.items)
 
 
 def test_original_audio_selector_does_not_fall_back_to_video(download):
@@ -63,6 +65,14 @@ def test_original_audio_selector_does_not_fall_back_to_video(download):
     assert worker._download(req, events, Mock()) == 0
     assert opts['format'] == 'bestaudio'
     assert opts['postprocessors'] == []
+
+
+def test_subtitle_error_never_fails_download(download, monkeypatch):
+    def unavailable(*args): raise RuntimeError("subtitle unavailable")
+    monkeypatch.setattr("app.subtitles.probe_subtitles", unavailable)
+    req, events, *_ = download
+    assert worker._download(req, events, Mock()) == 0
+    assert events.items[-1]["subtitles"]["kind"] == "asr"
 
 
 @pytest.mark.parametrize(('kind', 'probe_data'), [

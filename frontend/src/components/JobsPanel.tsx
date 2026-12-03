@@ -32,6 +32,7 @@ function ProgressBlock({ job }: { job: Job }) {
   const progress = job.progress;
   const percent = jobProgressPercent(progress);
   const postprocessing = job.status === "postprocessing";
+  const readingSubtitles = postprocessing && progress?.processor === "subtitles";
   const indeterminate = postprocessing || percent === null;
   const downloaded = formatBytes(progress?.downloaded_bytes);
   const total = formatBytes(progress?.total_bytes);
@@ -41,7 +42,7 @@ function ProgressBlock({ job }: { job: Job }) {
     ? `${progress.fragment_index ?? 0}/${progress.fragment_count} 分片`
     : null;
   const detail = postprocessing
-    ? "完成后自动执行 FFprobe 校验"
+    ? readingSubtitles ? "可用时缓存字幕；获取失败仍保留下载成品" : "完成后校验成品并尝试获取平台字幕"
     : [speed, eta, fragments].filter(Boolean).join(" · ");
 
   return (
@@ -62,7 +63,7 @@ function ProgressBlock({ job }: { job: Job }) {
       <div className="progress__stats">
         <span>
           {postprocessing ? (
-            "FFmpeg 正在合并 / 转码"
+            readingSubtitles ? "正在获取平台字幕…" : "FFmpeg 正在合并 / 转码"
           ) : downloaded ? (
             <>
               已下载 <strong>{downloaded}</strong>
