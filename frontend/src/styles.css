@@ -1,5 +1,42 @@
 /* 视频坞 ClipSave —— 暖色消费级媒体工作台 */
 
+/* Account UI uses a native modal dialog for focus trapping, Escape and focus restoration. */
+.btn.account-entry { white-space: nowrap; min-height: 44px; }
+.account-dialog {
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 24px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 90px #2a1f1a35;
+}
+.account-dialog::backdrop { background: #2a1f1a70; }
+.account-dialog__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.account-dialog__head h2 { font-size: 22px; }
+.account-dialog > * + * { margin-top: 16px; }
+.account-dev-note { padding: 12px; border-radius: 10px; color: var(--ink-soft); background: var(--accent-soft); font-size: 13px; }
+.account-form fieldset { display: grid; gap: 16px; padding: 0; margin: 0; border: 0; min-width: 0; }
+.account-form label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
+.account-form input { display: block; width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-soft); font-size: 16px; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.account-email { display: block; overflow-wrap: anywhere; }
+.account-message { padding: 10px; border-radius: 10px; background: var(--success-soft); color: var(--success); }
+.account-mailbox { border-top: 1px solid var(--line); padding-top: 16px; }
+.account-mailbox h3 { font-size: 16px; }
+.account-mailbox > * + * { margin-top: 8px; }
+.account-mail-list { display: grid; gap: 10px; }
+.account-mail-list li { display: grid; justify-items: start; gap: 5px; padding: 12px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 10px; }
+.account-mail-list small { color: var(--muted); }
+@media (max-width: 600px) {
+  .account-dialog { padding: 18px; }
+  .account-entry { font-size: 12px; padding: 7px 10px; }
+}
+
 :root {
   --bg: #fff8f2;
   --surface: #ffffff;
@@ -1906,6 +1943,21 @@ a {
   overflow: hidden;
   color: var(--ink);
 }
+.note-mindmap__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.note-mindmap__toolbar span { margin-right: auto; color: var(--muted); }
+.note-mindmap__toolbar button { padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); cursor: pointer; }
+.note-mindmap__svg { user-select: none; -webkit-user-select: none; }
+.note-mindmap__svg foreignObject { overflow: visible; }
+.note-mindmap__svg foreignObject div { backface-visibility: hidden; }
 .note-mindmap__hint {
   position: absolute;
   right: 12px;

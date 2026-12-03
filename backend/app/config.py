@@ -65,6 +65,15 @@ class Settings:
     summary_notes_concurrency: int = 3
     alignment_python: str = "E:/Codex产物/视频下载与总结器/alignment-env/Scripts/python.exe"
     alignment_models: str = "E:/Codex产物/模型缓存/视频总结对齐"
+    # Explicit local-development mode, never enabled on a public bind.
+    auth_development_mode: bool = True
+
+    def validate_auth(self) -> None:
+        if self.auth_development_mode:
+            from .auth import loopback
+            from urllib.parse import urlsplit
+            if not loopback(self.host) or any(not loopback(urlsplit(origin).hostname or "") for origin in self.extra_origins):
+                raise ValueError("开发账号模式仅允许 loopback host/origins；公网绑定必须设置 CLIPSAVE_AUTH_DEVELOPMENT_MODE=0")
 
     @classmethod
     def load(cls) -> "Settings":
@@ -96,6 +105,7 @@ class Settings:
             summary_notes_concurrency=max(1, _env_int("CLIPSAVE_SUMMARY_NOTES_CONCURRENCY", 3)),
             alignment_python=os.environ.get("CLIPSAVE_ALIGNMENT_PYTHON", cls.alignment_python),
             alignment_models=os.environ.get("CLIPSAVE_ALIGNMENT_MODELS", cls.alignment_models),
+            auth_development_mode=os.environ.get("CLIPSAVE_AUTH_DEVELOPMENT_MODE", "1") == "1",
         )
 
     # ---- 派生路径 ----

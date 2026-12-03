@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from . import engine, thumbnails
+from .auth import Auth, AUTH_COOKIE, MAIL_COOKIE, install_auth_routes
 from .config import Settings
 from .dto import RETRYABLE_CODES, analysis_dto, job_dto
 from .scheduler import Scheduler, SchedulerError
@@ -188,11 +189,13 @@ def build_health(settings: Settings) -> dict[str, Any]:
 
 def build_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.load()
+    settings.validate_auth()
     settings.ensure_dirs()
     store = Store(settings.db_path)
     store.init()
     scheduler = Scheduler(settings, store)
     summaries = Summaries(settings, scheduler)
+    auth = Auth(settings, scheduler, summaries)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -215,6 +218,36 @@ def build_app(settings: Settings | None = None) -> FastAPI:
     app.state.store = store
     app.state.scheduler = scheduler
     app.state.summaries = summaries
+    app.state.auth = auth
+
+    # Account claiming must not race an in-flight anonymous write, but ordinary
+    # requests must keep running concurrently: only identity transitions wait.
+    identity = {"inflight": 0, "claiming": False}
+    identity_cond = asyncio.Condition()
+
+    def claims_identity(path: str, method: str) -> bool:
+        return method == "POST" and path in ("/api/auth/register", "/api/auth/login")
+
+    async def enter_identity(path: str, method: str) -> bool:
+        """Return True when this request owns the identity transition."""
+        async with identity_cond:
+            if claims_identity(path, method):
+                while identity["inflight"] or identity["claiming"]:
+                    await identity_cond.wait()
+                identity["claiming"] = True
+                return True
+            while identity["claiming"]:
+                await identity_cond.wait()
+            identity["inflight"] += 1
+            return False
+
+    async def leave_identity(owner: bool) -> None:
+        async with identity_cond:
+            if owner:
+                identity["claiming"] = False
+            else:
+                identity["inflight"] -= 1
+            identity_cond.notify_all()
 
     @app.middleware("http")
     async def _guard(request: Request, call_next):  # noqa: ANN001, ANN201
@@ -226,20 +259,49 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         if origin and origin not in settings.allowed_origins:
             return _error(request, 403, "bad_origin", "请求来源不受信任", False)
 
-        sid = request.cookies.get(SESSION_COOKIE) or ""
-        if not _SID_RE.match(sid):
-            sid = secrets.token_hex(16)
-        request.state.session_id = sid
+        if request.url.path.startswith("/api/auth/"):
+            try:
+                auth.check_local(request)
+            except SchedulerError as exc:
+                return _error(request, exc.status, exc.code, exc.message, False)
+            if request.method == "POST" and (
+                request.headers.get("sec-fetch-site") == "cross-site"
+                or request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json"
+            ):
+                return _error(request, 403, "auth_csrf_rejected", "账号操作必须使用同源 JSON 请求。", False)
 
-        response = await call_next(request)
+        # Resolve identity, run the route, then release. Account creation/log-in
+        # waits for a quiet moment so an anonymous write can never land after the
+        # history has been claimed and become orphaned.
+        owner = await enter_identity(request.url.path, request.method)
+        try:
+            sid = request.cookies.get(SESSION_COOKIE) or ""
+            # A stale cookie naming an already-claimed identity cannot be reused; the
+            # request gets a fresh anonymous id. Account creation must not then mint a
+            # second account from a double-submitted form (the first one already claimed).
+            stale = bool(sid) and bool(_SID_RE.fullmatch(sid)) and not auth.anonymous_allowed(sid)
+            if not _SID_RE.fullmatch(sid) or stale:
+                sid = secrets.token_hex(16)
+            request.state.cookie_sid = sid
+            request.state.identity_stale = stale
+            token = request.cookies.get(AUTH_COOKIE, "")
+            user = auth.resolve(token)
+            request.state.user = user
+            request.state.session_id = user["owner_sid"] if user else sid
+            request.state.auth_token = token if user else ""
+            response = await call_next(request)
+        finally:
+            await leave_identity(owner)
         response.headers["X-Request-Id"] = request.state.request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         # Renew the local identity so saved notes remain reachable in this browser.
         response.set_cookie(
-            SESSION_COOKIE, sid, httponly=True, samesite="lax",
+            SESSION_COOKIE, request.state.cookie_sid, httponly=True, samesite="lax",
             max_age=365 * 24 * 3600, path="/",
         )
+        if getattr(request.state, "mailbox_cookie", None):
+            response.set_cookie(MAIL_COOKIE, request.state.mailbox_cookie, httponly=True, samesite="strict", max_age=86400, path="/")
         if not request.url.path.startswith("/api") and FRONTEND_DIST.exists():
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline';"
@@ -397,13 +459,15 @@ def build_app(settings: Settings | None = None) -> FastAPI:
             yield "retry: 3000\n\n"
             try:
                 while True:
-                    if await request.is_disconnected():
+                    if await request.is_disconnected() or not auth.identity_valid(sid, request.state.auth_token):
                         break
                     try:
                         item = await asyncio.to_thread(q.get, True, 10)
                     except queue.Empty:
                         yield ": ping\n\n"
                         continue
+                    if not auth.identity_valid(sid, request.state.auth_token):
+                        break
                     if item.get("session_id") != sid:
                         continue
                     payload = json.dumps(item.get("data"), ensure_ascii=False)
@@ -418,6 +482,7 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         )
 
     install_summary_routes(app, summaries)
+    install_auth_routes(app, auth)
 
     if FRONTEND_DIST.exists():
         app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="app")

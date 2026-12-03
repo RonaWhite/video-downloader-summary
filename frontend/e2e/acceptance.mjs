@@ -90,7 +90,8 @@ async function inspectInteractions(browser) {
   });
   await settle(page);
 
-  const submit = page.locator('button[type="submit"]');
+  // 账号面板的对话框也含 submit 按钮，这里必须限定在解析表单内。
+  const submit = page.locator(".parser button[type=\"submit\"]");
   const input = page.locator("#video-url");
 
   // 1. 空提交给出明确提示

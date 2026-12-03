@@ -275,6 +275,13 @@ def test_export_uses_only_reliable_times_and_survives_download_deletion(state):
     assert response.status_code==200 and "01:00:01,200" in response.text
     assert "未对齐原文" not in response.text and response.headers["X-Unaligned-Segments"]=="1"
     assert client.get(f"/api/summaries/{sid}/transcript").json()["total"]==2
+    plain = client.get(f"/api/summaries/{sid}/export?kind=transcript&format=txt&search=不存在&limit=1")
+    assert plain.status_code == 200
+    assert plain.content.decode("utf-8") == "学习需要练习。\n未对齐原文"
+    assert "charset=utf-8" in plain.headers["content-type"]
+    assert "attachment" in plain.headers["content-disposition"]
+    assert ".txt" in plain.headers["content-disposition"]
+    assert "01:00" not in plain.text
 
 
 def test_long_transcript_chunking_keeps_the_last_source_and_order():

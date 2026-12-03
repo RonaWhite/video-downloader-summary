@@ -858,6 +858,12 @@ export function LearningDesk({
                     <span>
                       已加载 {segments.length} / {total} 条 · {current.transcript_source?.kind === "subtitle" ? "定位来自平台字幕" : "定位来自音频对齐"}
                     </span>
+                    <a
+                      href={`/api/summaries/${current.id}/export?kind=transcript&format=txt`}
+                      title="导出全部原文，纯文字、不带时间戳，不受搜索和加载条数影响"
+                    >
+                      导出 TXT
+                    </a>
                     {segments.length > 0 && (
                       <>
                         <a

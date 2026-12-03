@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { downloadMindmap } from "../mindmapExport";
 import { Transformer } from "markmap-lib";
 import { Markmap } from "markmap-view";
 import { buildMindmapMarkdown } from "../notes";
@@ -9,6 +10,16 @@ const NODE_MAX_WIDTH = 260;
 
 export function NoteMindmap({ notes }: { notes: Notes | null }) {
   const host = useRef<HTMLDivElement>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
+  async function exportMap(format: "svg" | "png") {
+    const svg = host.current?.querySelector("svg");
+    if (!svg || exporting) return;
+    setExporting(true); setExportError("");
+    try { await downloadMindmap(svg, format); }
+    catch (error) { setExportError(error instanceof Error ? error.message : "导出失败，请重试。"); }
+    finally { setExporting(false); }
+  }
   const markdown = useMemo(() => buildMindmapMarkdown(notes), [notes]);
 
   useLayoutEffect(() => {
@@ -21,7 +32,8 @@ export function NoteMindmap({ notes }: { notes: Notes | null }) {
       svg,
       {
         autoFit: true,
-        duration: 300,
+        // Avoid overlapping foreignObject text while Chromium repaints zoom/drag.
+        duration: 0,
         paddingX: 16,
         spacingHorizontal: 90,
         spacingVertical: 10,
@@ -64,7 +76,13 @@ export function NoteMindmap({ notes }: { notes: Notes | null }) {
     );
   }
   return (
-    <div className="note-mindmap" ref={host}>
+    <div className="note-mindmap" ref={host} onDragStart={event => event.preventDefault()}>
+      <div className="note-mindmap__toolbar" aria-label="导图导出">
+        <span>导出当前展开内容</span>
+        <button type="button" disabled={exporting} onClick={() => void exportMap("png")}>下载 PNG</button>
+        <button type="button" disabled={exporting} onClick={() => void exportMap("svg")}>下载 SVG</button>
+      </div>
+      {exportError ? <p role="alert">{exportError}</p> : null}
       <svg className="note-mindmap__svg" role="img" aria-label="学习内容思维导图" />
       <p className="note-mindmap__hint">点章节右侧的圆点可以展开该章的要点</p>
     </div>

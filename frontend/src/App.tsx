@@ -14,6 +14,7 @@ import {
 } from "./api";
 import type { Analysis, Health, Job, Platform } from "./api";
 import { AnalysisCard } from "./components/AnalysisCard";
+import { AccountPanel } from "./components/AccountPanel";
 import { JobsPanel } from "./components/JobsPanel";
 import { LearningDesk } from "./components/LearningDesk";
 import {
@@ -484,6 +485,7 @@ export default function App() {
           </a>
         </nav>
         <div className="masthead__right">
+          <AccountPanel />
           <span className="quota-chip">
             {ai?.configured
               ? "AI 总结已就绪"

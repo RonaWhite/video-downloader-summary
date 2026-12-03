@@ -98,6 +98,7 @@ export function AnalysisCard({
   const [kind, setKind] = useState<"video" | "audio">("video");
   const [showAll, setShowAll] = useState(false);
   const [thumbFailed, setThumbFailed] = useState(false);
+  const [thumbAttempt, setThumbAttempt] = useState(0);
   const [descOpen, setDescOpen] = useState(false);
   useEffect(() => {
     setKind(videoOptions.length ? "video" : "audio");
@@ -105,11 +106,15 @@ export function AnalysisCard({
   }, [analysis.id, videoOptions.length]);
   useEffect(() => {
     setThumbFailed(false);
+    setThumbAttempt(0);
     setDescOpen(false);
-  }, [analysis.id]);
+  }, [analysis.id, analysis.meta?.thumbnail_url]);
 
   const meta = analysis.meta;
-  const thumb = thumbFailed ? null : meta?.thumbnail_url ?? null;
+  const thumb = meta?.thumbnail_url ?? null;
+  const thumbSrc = thumb && thumbAttempt
+    ? `${thumb}${thumb.includes("?") ? "&" : "?"}retry=${thumbAttempt}`
+    : thumb;
   const stats = [
     meta?.view_count != null ? `播放 ${formatCount(meta.view_count)}` : null,
     meta?.like_count != null ? `点赞 ${formatCount(meta.like_count)}` : null,
@@ -134,15 +139,34 @@ export function AnalysisCard({
       aria-live="polite"
     >
       <div className="analysis__head">
-        {thumb ? (
+        {thumb && !thumbFailed ? (
           <div className="analysis__thumb">
             <img
-              src={thumb}
-              alt=""
-              loading="lazy"
+              key={thumbSrc}
+              src={thumbSrc ?? undefined}
+              alt={`${analysis.title || "视频"}的封面`}
+              loading="eager"
+              fetchPriority="high"
               decoding="async"
+              width={480}
+              height={270}
               onError={() => setThumbFailed(true)}
             />
+          </div>
+        ) : !pending && analysis.status === "succeeded" ? (
+          <div className="analysis__thumb" role="status">
+            {thumb ? (
+              <button
+                type="button"
+                className="btn btn--quiet btn--small"
+                onClick={() => {
+                  setThumbAttempt((attempt) => attempt + 1);
+                  setThumbFailed(false);
+                }}
+              >
+                封面加载失败，点击重试
+              </button>
+            ) : <span>源站未提供封面</span>}
           </div>
         ) : null}
         <div className="analysis__headline">
@@ -166,7 +190,7 @@ export function AnalysisCard({
         </Badge>
       </div>
 
-      {!pending && analysis.status === "succeeded" && (stats.length > 0 || description || tags.length > 0) ? (
+      {!pending && analysis.status === "succeeded" ? (
         <div className="analysis__extra">
           {stats.length > 0 ? (
             <p className="analysis__stats">
@@ -177,7 +201,7 @@ export function AnalysisCard({
           ) : null}
           {description ? (
             <div className={`analysis__desc${descOpen ? " is-open" : ""}`}>
-              <p>{description}</p>
+              <p style={{ whiteSpace: "pre-wrap" }}>{description}</p>
               {description.length > 90 ? (
                 <button
                   type="button"
@@ -189,7 +213,7 @@ export function AnalysisCard({
                 </button>
               ) : null}
             </div>
-          ) : null}
+          ) : <p className="field-note">源站未提供简介</p>}
           {tags.length > 0 ? (
             <div className="analysis__tags">
               {tags.map((tag) => (

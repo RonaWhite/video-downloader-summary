@@ -15,8 +15,10 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 from pathlib import Path
+from time import monotonic
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
+from uuid import uuid4
 
 import httpx
 
@@ -38,7 +40,9 @@ ALLOWED_SUFFIXES: tuple[str, ...] = (
 
 MAX_BYTES = 2 * 1024 * 1024
 ALLOWED_MIME = {"image/jpeg", "image/png", "image/webp", "image/gif"}
-TIMEOUT = httpx.Timeout(8.0, connect=5.0)
+TIMEOUT = httpx.Timeout(4.0, connect=3.0)
+# Shared by variants and redirects; a slow CDN must not keep a browser request pending forever.
+FETCH_BUDGET = 10.0
 
 
 class ThumbnailError(Exception):
@@ -66,11 +70,12 @@ def validate(url: str) -> str:
         raise ThumbnailError("no_thumbnail", "该视频没有可用封面")
     try:
         parts = urlsplit(url)
+        port = parts.port
     except ValueError as exc:
         raise ThumbnailError("no_thumbnail", "封面地址无效") from exc
     if parts.scheme not in ("http", "https"):
         raise ThumbnailError("no_thumbnail", "封面地址无效")
-    if parts.username or parts.password:
+    if parts.username or parts.password or port not in (None, 80, 443):
         raise ThumbnailError("no_thumbnail", "封面地址无效")
     if not _host_allowed(parts.hostname or ""):
         raise ThumbnailError("no_thumbnail", "封面地址不在允许的来源内")
@@ -102,9 +107,11 @@ def _candidates(url: str) -> list[str]:
     哔哩哔哩图片服务支持 `@<宽>w_<高>h_<裁切>.webp` 后缀，能把 600KB 的封面压到
     20KB 以内，首屏明显更快；其他平台直接取原图。
     """
-    host = (urlsplit(url).hostname or "").lower()
-    if (host.endswith("hdslb.com") or host.endswith("bilivideo.com")) and "@" not in url:
-        return [f"{url}@480w_270h_1c.webp", url]
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if (host.endswith("hdslb.com") or host.endswith("bilivideo.com")) and "@" not in parts.path:
+        resized = parts._replace(path=parts.path + "@480w_270h_1c.webp").geturl()
+        return [resized, url]
     return [url]
 
 
@@ -127,16 +134,19 @@ def fetch(url: str, target: Path, proxy: str | None = None) -> tuple[Path, str]:
     if referer:
         headers["Referer"] = referer
 
-    client_kwargs: dict[str, Any] = {"timeout": TIMEOUT, "follow_redirects": True, "max_redirects": 3}
+    client_kwargs: dict[str, Any] = {
+        "timeout": TIMEOUT, "follow_redirects": False, "trust_env": False,
+    }
     if proxy:
         client_kwargs["proxy"] = proxy
 
     last_error: ThumbnailError | None = None
     payload: tuple[bytes, str] | None = None
+    deadline = monotonic() + FETCH_BUDGET
     with httpx.Client(**client_kwargs) as client:
         for candidate in _candidates(safe_url):
             try:
-                payload = _download(client, candidate, headers)
+                payload = _download(client, candidate, headers, deadline)
                 break
             except ThumbnailError as exc:
                 last_error = exc
@@ -145,35 +155,60 @@ def fetch(url: str, target: Path, proxy: str | None = None) -> tuple[Path, str]:
         raise last_error or ThumbnailError("no_thumbnail", "封面拉取失败")
 
     buffer, content_type = payload
-    tmp = target.with_suffix(".part")
-    tmp.write_bytes(buffer)
-    tmp.replace(target)
+    # Concurrent cards/tabs may request the same cover. Each writer needs its own temp file.
+    tmp = target.with_name(f"{target.name}.{uuid4().hex}.part")
+    try:
+        tmp.write_bytes(buffer)
+        try:
+            tmp.replace(target)
+        except PermissionError:
+            # Windows may hold a concurrent cache reader open without delete sharing.
+            # A completed winner is already usable; never turn that race into HTTP 500.
+            if not target.exists() or target.stat().st_size == 0:
+                raise
+    finally:
+        tmp.unlink(missing_ok=True)
     return target, (content_type or guess_mime(target))
 
 
-def _download(client: httpx.Client, url: str, headers: dict[str, str]) -> tuple[bytes, str]:
+def _download(
+    client: httpx.Client, url: str, headers: dict[str, str], deadline: float,
+) -> tuple[bytes, str]:
     try:
-        with client.stream("GET", url, headers=headers) as response:
-            if response.status_code >= 400:
-                raise ThumbnailError("no_thumbnail", "封面拉取失败")
-            # 重定向后的主机也必须仍在白名单内，防止被引导到内网地址。
-            if not _host_allowed(response.url.host or ""):
-                raise ThumbnailError("no_thumbnail", "封面地址不在允许的来源内")
-            content_type = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
-            if content_type and content_type not in ALLOWED_MIME:
-                raise ThumbnailError("no_thumbnail", "封面格式不支持")
-            buffer = bytearray()
-            for chunk in response.iter_bytes():
-                buffer.extend(chunk)
-                if len(buffer) > MAX_BYTES:
-                    raise ThumbnailError("no_thumbnail", "封面体积过大")
+        for hop in range(4):
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise ThumbnailError("no_thumbnail", "封面加载超时，请重试")
+            # Validate BEFORE making each request, not after following an unsafe redirect.
+            validate(url)
+            timeout = httpx.Timeout(min(4.0, remaining), connect=min(3.0, remaining))
+            with client.stream("GET", url, headers=headers, timeout=timeout) as response:
+                if response.status_code in (301, 302, 303, 307, 308):
+                    location = response.headers.get("location")
+                    if not location or hop == 3:
+                        raise ThumbnailError("no_thumbnail", "封面重定向失败")
+                    url = validate(urljoin(url, location))
+                    continue
+                if response.status_code != 200:
+                    raise ThumbnailError("no_thumbnail", "封面拉取失败")
+                content_type = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
+                if content_type and content_type not in ALLOWED_MIME:
+                    raise ThumbnailError("no_thumbnail", "封面格式不支持")
+                buffer = bytearray()
+                for chunk in response.iter_bytes():
+                    if monotonic() >= deadline:
+                        raise ThumbnailError("no_thumbnail", "封面加载超时，请重试")
+                    buffer.extend(chunk)
+                    if len(buffer) > MAX_BYTES:
+                        raise ThumbnailError("no_thumbnail", "封面体积过大")
+                if not buffer:
+                    raise ThumbnailError("no_thumbnail", "封面为空")
+                return bytes(buffer), content_type
     except ThumbnailError:
         raise
     except httpx.HTTPError as exc:
         raise ThumbnailError("no_thumbnail", "封面拉取失败") from exc
-    if not buffer:
-        raise ThumbnailError("no_thumbnail", "封面为空")
-    return bytes(buffer), content_type
+    raise ThumbnailError("no_thumbnail", "封面拉取失败")
 
 
 def guess_mime(path: Path) -> str:
