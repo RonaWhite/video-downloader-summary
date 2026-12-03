@@ -180,9 +180,14 @@ class Scheduler:
             raise SchedulerError("invalid_state", "任务正在队列或运行中，请先取消", 409)
         artifact = self._artifact_of(job)
         if artifact:
-            self._remove_artifact_files(artifact)
-            self.store.clear_artifact_reference(artifact["id"])
-            self.store.delete_artifact(artifact["id"])
+            with self._lock:
+                if self._active_downloads.get(artifact["id"], 0):
+                    raise SchedulerError("source_in_use", "文件正被总结或传输使用，请稍后删除。", 409)
+                if self.store.artifact_retained(artifact["id"]):
+                    raise SchedulerError("source_in_use", "该文件正作为学习资料保留，请先在相关笔记中移除媒体关联。", 409)
+                self._remove_artifact_files(artifact)
+                self.store.clear_artifact_reference(artifact["id"])
+                self.store.delete_artifact(artifact["id"])
         self.store.delete_job(job_id)
         self._reset_work_dir(job_id)
         self._publish("job.removed", session_id, {"id": job_id})
@@ -607,11 +612,11 @@ class Scheduler:
         for artifact in self.store.expired_artifacts(now):
             with self._lock:
                 busy = self._active_downloads.get(artifact["id"], 0) > 0
-            if busy:
-                continue
-            self._remove_artifact_files(artifact)
-            self.store.clear_artifact_reference(artifact["id"])
-            self.store.delete_artifact(artifact["id"])
+                if busy or self.store.artifact_retained(artifact["id"]):
+                    continue
+                self._remove_artifact_files(artifact)
+                self.store.clear_artifact_reference(artifact["id"])
+                self.store.delete_artifact(artifact["id"])
             job = self.store.get_job(artifact["job_id"])
             if job:
                 self._publish_job(job["id"], job["session_id"])

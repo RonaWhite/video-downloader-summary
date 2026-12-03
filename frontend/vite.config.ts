@@ -15,7 +15,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: "dist",
+    outDir: "E:/Codex产物/视频下载与总结器/frontend-dist",
     sourcemap: false,
   },
 });

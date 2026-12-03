@@ -94,6 +94,13 @@ class Store:
         conn.executescript(SCHEMA)
 
     # ---------------- analyses ----------------
+    def artifact_retained(self, artifact_id: str) -> bool:
+        # Downloads also work without the optional summary schema.
+        if not self._conn().execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='summaries'").fetchone():
+            return False
+        return bool(self._conn().execute(
+            "SELECT 1 FROM summaries WHERE artifact_id=? AND media_retained=1 LIMIT 1", (artifact_id,)).fetchone())
+
     def create_analysis(self, session_id: str, url: str, platform: str) -> dict[str, Any]:
         now = time.time()
         analysis_id = new_id("an")
@@ -324,7 +331,7 @@ class Store:
             sql += " AND session_id=?"
             params.append(session_id)
         row = self._conn().execute(sql, params).fetchone()
-        return dict(row) if row else None
+        return {**dict(row), "retained": self.artifact_retained(artifact_id)} if row else None
 
     def expired_artifacts(self, now: float) -> list[dict[str, Any]]:
         rows = self._conn().execute(

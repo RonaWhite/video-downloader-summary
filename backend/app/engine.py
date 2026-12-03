@@ -151,6 +151,9 @@ def _best_by_height(formats: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
         height = fmt.get("height")
         if not isinstance(height, int) or height <= 0:
             continue
+        width = fmt.get("width")
+        if isinstance(width, int) and width > 0:
+            height = min(width, height)
         score = (fmt.get("tbr") or 0, 1 if fmt.get("ext") == "mp4" else 0)
         current = picked.get(height)
         if current is None:
@@ -273,7 +276,7 @@ def format_for_option(option: dict[str, Any]) -> dict[str, Any]:
         height = option.get("height")
         if not isinstance(height, int) or height <= 0:
             raise InputError("invalid_option", "画质选项无效")
-        selector = f"bv*[height<={height}]+ba/b[height<={height}]"
+        selector = f"bv*[height<={height}]+ba/b[height<={height}]/b[width<={height}]"
         extra["merge_output_format"] = "mp4/mkv"
     elif option_id == "a-original":
         if option.get("extract_audio"):

@@ -15,6 +15,8 @@ APP_TITLE = "视频坞"
 
 
 def _default_data_dir() -> Path:
+    if os.name == "nt" and Path("E:/Codex产物").is_dir():
+        return Path("E:/Codex产物/视频下载与总结器/runtime")
     base = os.environ.get("LOCALAPPDATA")
     if base:
         return Path(base) / APP_NAME
@@ -56,6 +58,11 @@ class Settings:
     retention_hours: float = 24.0
     ffmpeg_location: str | None = None
     extra_origins: tuple[str, ...] = ()
+    summary_model: str = "deepseek-flash"
+    summary_budget: float = 5.0
+    summary_max_duration: float = 14400.0
+    alignment_python: str = "E:/Codex产物/视频下载与总结器/alignment-env/Scripts/python.exe"
+    alignment_models: str = "E:/Codex产物/模型缓存/视频总结对齐"
 
     @classmethod
     def load(cls) -> "Settings":
@@ -80,6 +87,11 @@ class Settings:
             retention_hours=_env_float("CLIPSAVE_RETENTION_HOURS", 24.0),
             ffmpeg_location=str(Path(ffmpeg).parent) if ffmpeg else None,
             extra_origins=extra,
+            summary_model=os.environ.get("CLIPSAVE_SUMMARY_MODEL", "deepseek-flash"),
+            summary_budget=max(0.01, _env_float("CLIPSAVE_SUMMARY_BUDGET", 5.0)),
+            summary_max_duration=_env_float("CLIPSAVE_SUMMARY_MAX_DURATION", 14400.0),
+            alignment_python=os.environ.get("CLIPSAVE_ALIGNMENT_PYTHON", cls.alignment_python),
+            alignment_models=os.environ.get("CLIPSAVE_ALIGNMENT_MODELS", cls.alignment_models),
         )
 
     # ---- 派生路径 ----

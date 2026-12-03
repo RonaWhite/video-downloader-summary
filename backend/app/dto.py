@@ -104,6 +104,7 @@ def job_dto(row: dict[str, Any], artifact: dict[str, Any] | None = None) -> dict
 
 def artifact_dto(row: dict[str, Any]) -> dict[str, Any]:
     return {
+        "retained": bool(row.get("retained")),
         "id": row["id"],
         "filename": row["filename"],
         "size": row.get("size"),

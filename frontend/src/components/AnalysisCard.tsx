@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Analysis, MediaOption, Platform } from "../api";
 import {
   analysisStatusLabel,
@@ -7,7 +7,14 @@ import {
   jobStatusTone,
   platformLabel,
 } from "../format";
-import { AlertIcon, AudioIcon, CheckIcon, DownloadIcon, RetryIcon, VideoIcon } from "../icons";
+import {
+  AlertIcon,
+  AudioIcon,
+  CheckIcon,
+  DownloadIcon,
+  RetryIcon,
+  VideoIcon,
+} from "../icons";
 import { Badge } from "./Badge";
 
 interface AnalysisCardProps {
@@ -32,7 +39,9 @@ function OptionTile({
   onSelect: () => void;
 }) {
   const size = formatBytes(option.approx_size);
-  const meta = [option.ext.toUpperCase(), size ? `约 ${size}` : null].filter(Boolean).join(" · ");
+  const meta = [option.ext.toUpperCase(), size ? `约 ${size}` : null]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <button
       type="button"
@@ -42,7 +51,11 @@ function OptionTile({
       onClick={onSelect}
     >
       <span className="option__glyph" aria-hidden="true">
-        {option.kind === "video" ? <VideoIcon width={20} height={20} /> : <AudioIcon width={20} height={20} />}
+        {option.kind === "video" ? (
+          <VideoIcon width={20} height={20} />
+        ) : (
+          <AudioIcon width={20} height={20} />
+        )}
       </span>
       <span className="option__body">
         <span className="option__label">{option.label}</span>
@@ -74,16 +87,34 @@ export function AnalysisCard({
     () => analysis.options.filter((option) => option.kind === "audio"),
     [analysis.options],
   );
-  const selected = analysis.options.find((option) => option.id === selectedOptionId) ?? null;
-  const pending = analysis.status === "queued" || analysis.status === "extracting";
+  const selected =
+    analysis.options.find((option) => option.id === selectedOptionId) ?? null;
+  const pending =
+    analysis.status === "queued" || analysis.status === "extracting";
   const duration = formatDuration(analysis.duration_seconds);
   const summarySize = formatBytes(selected?.approx_size);
+  const [kind, setKind] = useState<"video" | "audio">("video");
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => {
+    setKind(videoOptions.length ? "video" : "audio");
+    setShowAll(false);
+  }, [analysis.id, videoOptions.length]);
+  const visibleVideoOptions =
+    showAll || videoOptions.length <= 4
+      ? videoOptions
+      : videoOptions.filter((o, i) => i < 3 || o.id === selectedOptionId);
 
   return (
-    <section className="panel analysis" aria-labelledby="analysis-title" aria-live="polite">
+    <section
+      className="panel analysis"
+      aria-labelledby="analysis-title"
+      aria-live="polite"
+    >
       <div className="analysis__head">
         <div>
-          <p className="eyebrow eyebrow--small">解析结果 · {platformLabel(analysis.platform, platforms)}</p>
+          <p className="eyebrow eyebrow--small">
+            解析结果 · {platformLabel(analysis.platform, platforms)}
+          </p>
           <h2 className="analysis__title" id="analysis-title">
             {pending ? "正在读取视频信息…" : analysis.title || "未命名视频"}
           </h2>
@@ -116,7 +147,11 @@ export function AnalysisCard({
             <AlertIcon width={16} height={16} />
             <span>{analysis.error?.message ?? "解析失败，请稍后重试。"}</span>
           </div>
-          <button type="button" className="btn btn--ghost btn--small" onClick={onRetry}>
+          <button
+            type="button"
+            className="btn btn--ghost btn--small"
+            onClick={onRetry}
+          >
             <RetryIcon width={14} height={14} />
             重新解析
           </button>
@@ -127,7 +162,9 @@ export function AnalysisCard({
         analysis.options.length === 0 ? (
           <div className="notice notice--error" role="alert">
             <AlertIcon width={16} height={16} />
-            <span>源站没有返回可下载的格式，可能需要在浏览器中正常播放一次后再试。</span>
+            <span>
+              源站没有返回可下载的格式，可能需要在浏览器中正常播放一次后再试。
+            </span>
           </div>
         ) : (
           <>
@@ -136,11 +173,41 @@ export function AnalysisCard({
               <small>只列出源站真实提供的画质</small>
             </div>
 
-            {videoOptions.length > 0 ? (
+            <div className="format-tabs" aria-label="格式分类">
+              {videoOptions.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn--small btn--ghost"
+                  aria-pressed={kind === "video"}
+                  onClick={() => {
+                    setKind("video");
+                    if (selected?.kind !== "video")
+                      onSelect(videoOptions[0].id);
+                  }}
+                >
+                  视频
+                </button>
+              )}
+              {audioOptions.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn--small btn--ghost"
+                  aria-pressed={kind === "audio"}
+                  onClick={() => {
+                    setKind("audio");
+                    if (selected?.kind !== "audio")
+                      onSelect(audioOptions[0].id);
+                  }}
+                >
+                  仅音频
+                </button>
+              )}
+            </div>
+            {videoOptions.length > 0 && kind === "video" ? (
               <>
                 <p className="group-label">视频 · MP4</p>
                 <div className="option-grid">
-                  {videoOptions.map((option) => (
+                  {visibleVideoOptions.map((option) => (
                     <OptionTile
                       key={option.id}
                       option={option}
@@ -149,10 +216,22 @@ export function AnalysisCard({
                     />
                   ))}
                 </div>
+                {videoOptions.length > 4 && (
+                  <button
+                    type="button"
+                    className="btn btn--quiet btn--small"
+                    aria-expanded={showAll}
+                    onClick={() => setShowAll((v) => !v)}
+                  >
+                    {showAll
+                      ? "收起格式"
+                      : `更多格式（${videoOptions.length}）`}
+                  </button>
+                )}
               </>
             ) : null}
 
-            {audioOptions.length > 0 ? (
+            {audioOptions.length > 0 && kind === "audio" ? (
               <>
                 <p className="group-label">仅音频</p>
                 <div className="option-grid">
@@ -168,7 +247,9 @@ export function AnalysisCard({
               </>
             ) : null}
 
-            {selected?.note ? <p className="field-note">{selected.note}</p> : null}
+            {selected?.note ? (
+              <p className="field-note">{selected.note}</p>
+            ) : null}
 
             <div className="start-row">
               <div className="start-row__summary">
@@ -196,7 +277,10 @@ export function AnalysisCard({
             </div>
 
             {startError ? (
-              <div className="notice notice--error analysis__start-error" role="alert">
+              <div
+                className="notice notice--error analysis__start-error"
+                role="alert"
+              >
                 <AlertIcon width={16} height={16} />
                 <span>{startError}</span>
               </div>

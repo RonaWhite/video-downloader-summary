@@ -32,3 +32,11 @@ Thumbs.db
 
 # Trae 内部计划与截图（非产品内容）
 .trae/
+.screenshots/
+
+# 本机凭据与加密密钥
+secrets/
+.secrets/
+*.dpapi
+*.key
+*.pem

@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 const BASE = process.env.CLIPSAVE_BASE ?? "http://127.0.0.1:8765";
-const SHOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../.trae/screenshots");
+const SHOT_DIR = process.env.CLIPSAVE_SHOT_DIR ?? "E:/Codex产物/视频下载与总结器/reports/screenshots/download";
 const VIEWPORTS = [
   { name: "desktop-1440", width: 1440, height: 900 },
   { name: "laptop-1024", width: 1024, height: 800 },

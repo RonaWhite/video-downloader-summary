@@ -29,10 +29,12 @@ from .config import Settings
 from .dto import RETRYABLE_CODES, analysis_dto, job_dto
 from .scheduler import Scheduler, SchedulerError
 from .storage import Store
+from .summaries import Summaries, install_summary_routes
 
 SESSION_COOKIE = "clipsave_sid"
 _SID_RE = re.compile(r"^[0-9a-f]{32}$")
-FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+_E_FRONTEND = Path("E:/Codex产物/视频下载与总结器/frontend-dist")
+FRONTEND_DIST = Path(os.environ.get("CLIPSAVE_FRONTEND_DIST") or (_E_FRONTEND if os.name == "nt" else Path(__file__).resolve().parents[2] / "frontend" / "dist"))
 
 
 class AnalysisIn(BaseModel):
@@ -190,13 +192,16 @@ def build_app(settings: Settings | None = None) -> FastAPI:
     store = Store(settings.db_path)
     store.init()
     scheduler = Scheduler(settings, store)
+    summaries = Summaries(settings, scheduler)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         scheduler.start()
+        summaries.start()
         try:
             yield
         finally:
+            summaries.stop()
             scheduler.stop()
 
     app = FastAPI(
@@ -209,6 +214,7 @@ def build_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.store = store
     app.state.scheduler = scheduler
+    app.state.summaries = summaries
 
     @app.middleware("http")
     async def _guard(request: Request, call_next):  # noqa: ANN001, ANN201
@@ -229,15 +235,11 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         response.headers["X-Request-Id"] = request.state.request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        if request.cookies.get(SESSION_COOKIE) != sid:
-            response.set_cookie(
-                SESSION_COOKIE,
-                sid,
-                httponly=True,
-                samesite="lax",
-                max_age=30 * 24 * 3600,
-                path="/",
-            )
+        # Renew the local identity so saved notes remain reachable in this browser.
+        response.set_cookie(
+            SESSION_COOKIE, sid, httponly=True, samesite="lax",
+            max_age=365 * 24 * 3600, path="/",
+        )
         if not request.url.path.startswith("/api") and FRONTEND_DIST.exists():
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline';"
@@ -338,21 +340,18 @@ def build_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/artifacts/{artifact_id}/download", response_model=None)
     def download_artifact(artifact_id: str, request: Request) -> FileResponse | JSONResponse:
         sid = request.state.session_id
-        artifact = store.get_artifact(artifact_id, sid)
-        if not artifact:
-            raise HTTPException(status_code=404, detail="文件不存在")
-        path = Path(artifact["path"])
-        if artifact["expires_at"] <= time.time() or not path.is_file():
-            if path.is_file():
-                scheduler.begin_download(artifact_id)
-                try:
+        with scheduler._lock:
+            artifact = store.get_artifact(artifact_id, sid)
+            if not artifact:
+                raise HTTPException(status_code=404, detail="文件不存在")
+            path = Path(artifact["path"])
+            if (artifact["expires_at"] <= time.time() and not artifact.get("retained")) or not path.is_file():
+                if not scheduler._active_downloads.get(artifact_id, 0) and not store.artifact_retained(artifact_id):
                     path.unlink(missing_ok=True)
-                finally:
-                    scheduler.end_download(artifact_id)
-            store.clear_artifact_reference(artifact_id)
-            store.delete_artifact(artifact_id)
-            return _error(request, 410, "artifact_expired", "文件已过期或被清理，请重新下载", True)
-        scheduler.begin_download(artifact_id)
+                    store.clear_artifact_reference(artifact_id)
+                    store.delete_artifact(artifact_id)
+                return _error(request, 410, "artifact_expired", "文件已过期或被清理，请重新下载", True)
+            scheduler.begin_download(artifact_id)
         background = BackgroundTask(scheduler.end_download, artifact_id)
         return FileResponse(
             path,
@@ -390,6 +389,8 @@ def build_app(settings: Settings | None = None) -> FastAPI:
             media_type="text/event-stream",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
         )
+
+    install_summary_routes(app, summaries)
 
     if FRONTEND_DIST.exists():
         app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="app")

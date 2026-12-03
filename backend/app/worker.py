@@ -213,6 +213,7 @@ def _probe(path: Path, ffmpeg_location: str | None) -> dict[str, Any]:
         duration = None
     return {
         "has_video": has_video,
+        "video_pixel_format": next((s.get("pix_fmt") for s in streams if s.get("codec_type") == "video"), None),
         "has_audio": has_audio,
         "duration": duration,
         "format_name": fmt.get("format_name"),
