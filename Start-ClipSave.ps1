@@ -1,4 +1,4 @@
-param([int]$Port = 8765)
+﻿param([int]$Port = 8765)
 $ErrorActionPreference = 'Stop'
 $taskRoot = 'E:\Codex产物\视频下载与总结器'
 $env:CLIPSAVE_DATA_DIR = "$taskRoot\runtime"

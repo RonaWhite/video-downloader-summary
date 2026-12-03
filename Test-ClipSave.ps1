@@ -1,4 +1,4 @@
-param([string]$BaseUrl = 'http://127.0.0.1:8766')
+﻿param([string]$BaseUrl = 'http://127.0.0.1:8766')
 $ErrorActionPreference='Stop'
 $reportRoot='E:\Codex产物\视频下载与总结器\reports'
 $testRoot='E:\Codex产物\视频下载与总结器\work\test-'+[guid]::NewGuid().ToString('N')

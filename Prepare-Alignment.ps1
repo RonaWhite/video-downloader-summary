@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $taskRoot = 'E:\Codex产物\视频下载与总结器'
 $env:TEMP = "$taskRoot\work"
 $env:TMP = $env:TEMP
