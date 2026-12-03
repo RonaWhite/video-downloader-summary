@@ -190,3 +190,21 @@ def test_public_development_config_fails_closed(tmp_path):
         build_app(Settings(data_dir=tmp_path, host="0.0.0.0"))
     with pytest.raises(ValueError, match="loopback"):
         build_app(Settings(data_dir=tmp_path, extra_origins=("https://public.example",)))
+
+
+def test_password_and_session_are_never_stored_in_clear(app):
+    c = browser(app)
+    assert register(c).status_code == 200
+    conn = app.state.auth._conn()
+    stored_hash = conn.execute("SELECT password_hash FROM auth_users").fetchone()[0]
+    assert PASSWORD not in stored_hash
+    assert stored_hash.startswith("scrypt$v1$32768$8$1$")
+    salt, key = stored_hash.rsplit("$", 2)[1:]
+    assert len(salt) == 32 and len(key) == 128
+    auth_token = c.cookies.get(AUTH_COOKIE)
+    assert auth_token and auth_token not in conn.execute("SELECT token_hash FROM auth_sessions").fetchone()[0]
+    # A second registration of the same password must not reuse the same salt or hash.
+    other = browser(app)
+    assert register(other, "second@example.com").status_code == 200
+    hashes = [row[0] for row in conn.execute("SELECT password_hash FROM auth_users ORDER BY rowid")]
+    assert len(hashes) == 2 and hashes[0] != hashes[1]
