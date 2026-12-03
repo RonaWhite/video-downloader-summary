@@ -186,13 +186,11 @@ a {
 }
 
 .masthead + main,
-.masthead + .health,
 .masthead + .shell__notice {
   scroll-margin-top: 96px;
 }
 
-#workbench,
-#health-panel {
+#workbench {
   scroll-margin-top: 96px;
 }
 
@@ -278,145 +276,7 @@ a {
   color: var(--accent);
 }
 
-.quota-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  color: #8a5a12;
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.engine-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 7px 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  transition:
-    border-color 160ms ease,
-    color 160ms ease,
-    background-color 160ms ease;
-}
-
-.engine-chip:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-soft);
-}
-
-.engine-chip__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--muted-2);
-  flex-shrink: 0;
-}
-
-.engine-chip.is-ok {
-  color: var(--primary-strong);
-}
-
-.engine-chip.is-ok .engine-chip__dot {
-  background: var(--primary);
-}
-
-.engine-chip.is-bad {
-  color: var(--danger);
-}
-
-.engine-chip.is-bad .engine-chip__dot {
-  background: var(--accent);
-}
-
-.engine-chip.is-wait .engine-chip__dot {
-  background: var(--accent);
-  animation: pulseDot 1.4s ease-in-out infinite;
-}
-
-.engine-chip__chevron {
-  color: var(--muted-2);
-  transition: transform 160ms ease;
-}
-
-.engine-chip[aria-expanded="true"] .engine-chip__chevron {
-  transform: rotate(180deg);
-}
-
-/* ---------- 环境自检 ---------- */
-
-.health {
-  margin-top: 14px;
-  padding: 16px 18px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-
-.health__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px 20px;
-}
-
-.check {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  min-width: 0;
-}
-
-.check__dot {
-  width: 8px;
-  height: 8px;
-  margin-top: 6px;
-  border-radius: 999px;
-  background: var(--primary);
-  flex-shrink: 0;
-}
-
-.check.is-bad .check__dot {
-  background: var(--accent);
-}
-
-.check__label {
-  display: block;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.check.is-bad .check__label {
-  color: var(--danger);
-}
-
-.check__detail {
-  display: block;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--muted-2);
-  overflow-wrap: anywhere;
-}
-
-.health__limits {
-  margin-top: 14px;
-  padding-top: 11px;
-  border-top: 1px dashed var(--line);
-  font-size: 13px;
-  color: var(--muted);
-}
+/* ---------- 服务未连接提示 ---------- */
 
 .shell__notice {
   margin-top: 14px;
@@ -1644,17 +1504,8 @@ a {
     display: none;
   }
 
-  .quota-chip {
-    display: none;
-  }
-
   .jobs__tag {
     display: none;
-  }
-
-  .engine-chip {
-    font-size: 12.5px;
-    padding: 6px 10px;
   }
 
   .hero h1 {

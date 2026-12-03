@@ -30,8 +30,7 @@ function check(label, ok, detail = "") {
 
 async function settle(page) {
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
-  await page.waitForSelector(".engine-chip.is-ok", { timeout: 20_000 });
-  await page.waitForSelector(".platform-pill", { timeout: 10_000 });
+  await page.waitForSelector(".platform-pill", { timeout: 20_000 });
 }
 
 async function inspectLayout(browser, viewport) {
@@ -124,11 +123,17 @@ async function inspectInteractions(browser) {
   const focusedText = await page.evaluate(() => (document.activeElement?.textContent ?? "").trim());
   check("Tab 焦点落到解析按钮", focusedText.includes("解析链接"), focusedText);
 
-  // 5. 健康检查面板可展开并显示限额
-  await page.locator(".engine-chip").click();
-  await page.waitForSelector("#health-panel", { timeout: 5000 });
-  const limits = await page.locator(".health__limits").innerText();
-  check("健康面板限额文案", limits.includes("单任务") && limits.includes("文件保留"), limits);
+  // 5. 顶部只保留账号入口，不再展示运行状态徽标
+  check(
+    "顶部无状态徽标",
+    (await page.locator(".engine-chip, .quota-chip").count()) === 0,
+  );
+  const accountBox = await page.locator(".account-entry").boundingBox();
+  check(
+    "账号入口可见且 ≥ 44px",
+    Boolean(accountBox && accountBox.height >= 44),
+    JSON.stringify(accountBox),
+  );
 
   await page.screenshot({
     path: resolve(SHOT_DIR, "e2e-interaction-desktop-1440.png"),

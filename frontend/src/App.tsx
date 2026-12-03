@@ -12,7 +12,7 @@ import {
   listJobs,
   retryJob,
 } from "./api";
-import type { Analysis, Health, Job, Platform } from "./api";
+import type { Analysis, Job, Platform } from "./api";
 import { AnalysisCard } from "./components/AnalysisCard";
 import { AccountPanel } from "./components/AccountPanel";
 import { JobsPanel } from "./components/JobsPanel";
@@ -24,13 +24,12 @@ import {
   startSummary,
 } from "./summaryApi";
 import type { AIStatus, Preview } from "./summaryApi";
-import { detectPlatform, formatBytes, platformLabel } from "./format";
+import { detectPlatform, platformLabel } from "./format";
 import {
   AlertIcon,
   ArrowRightIcon,
   BrandMark,
   CheckIcon,
-  ChevronDownIcon,
   LinkIcon,
   ShieldIcon,
 } from "./icons";
@@ -54,35 +53,6 @@ function mergeJob(list: Job[], job: Job): Job[] {
   const next = [...list];
   next[index] = job;
   return next;
-}
-
-function HealthPanel({ health }: { health: Health }) {
-  return (
-    <section className="health" id="health-panel" aria-label="运行环境自检">
-      <div className="health__grid">
-        {health.checks.map((check) => (
-          <div className={`check${check.ok ? "" : " is-bad"}`} key={check.id}>
-            <span className="check__dot" aria-hidden="true" />
-            <div>
-              <span className="check__label">
-                {check.label}
-                {check.ok ? "" : " · 异常"}
-              </span>
-              <span className="check__detail">{check.detail}</span>
-            </div>
-          </div>
-        ))}
-      </div>
-      <p className="health__limits">
-        下载并发 {health.limits.download_concurrency} · 解析并发{" "}
-        {health.limits.analyze_concurrency} · 队列上限{" "}
-        {health.limits.queue_limit} · 单任务 ≤{" "}
-        {formatBytes(health.limits.max_bytes) ?? "—"} · 文件保留{" "}
-        {health.limits.retention_hours} 小时 · 代理
-        {health.proxy_configured ? "已配置" : "未配置"}
-      </p>
-    </section>
-  );
 }
 
 function EmptyDesk() {
@@ -194,9 +164,7 @@ export default function App() {
     }
   }
   const [platforms, setPlatforms] = useState<Platform[]>([]);
-  const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
-  const [healthOpen, setHealthOpen] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [live, setLive] = useState(false);
 
@@ -216,9 +184,7 @@ export default function App() {
         `${Math.max(320, window.innerHeight - node.getBoundingClientRect().top - 20)}px`,
       );
     const observer = new ResizeObserver(resize);
-    for (const element of document.querySelectorAll(
-      ".hero, .masthead, #health-panel",
-    ))
+    for (const element of document.querySelectorAll(".hero, .masthead"))
       observer.observe(element);
     resize();
     window.addEventListener("resize", resize);
@@ -226,7 +192,7 @@ export default function App() {
       observer.disconnect();
       window.removeEventListener("resize", resize);
     };
-  }, [view, parserOpen, historyOnly, healthOpen, analysis?.id, formError]);
+  }, [view, parserOpen, historyOnly, analysis?.id, formError]);
   useEffect(() => {
     const header = document.querySelector(".masthead");
     if (!header) return;
@@ -259,15 +225,16 @@ export default function App() {
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const [healthResult, platformResult, jobResult] =
-        await Promise.allSettled([getHealth(), getPlatforms(), listJobs()]);
+      const [healthResult, platformResult, jobResult] = await Promise.allSettled(
+        [getHealth(), getPlatforms(), listJobs()],
+      );
       if (!alive) return;
-      if (healthResult.status === "fulfilled") {
-        setHealth(healthResult.value);
-        setHealthError(null);
-      } else {
-        setHealthError(describeError(healthResult.reason));
-      }
+      // 健康检查只用来发现「服务没起来」，正常时不打扰界面。
+      setHealthError(
+        healthResult.status === "rejected"
+          ? describeError(healthResult.reason)
+          : null,
+      );
       if (platformResult.status === "fulfilled")
         setPlatforms(platformResult.value);
       if (jobResult.status === "fulfilled") setJobs(jobResult.value);
@@ -371,21 +338,6 @@ export default function App() {
     [url, platforms],
   );
 
-  const engineLabel = health
-    ? health.status === "ok"
-      ? "环境就绪"
-      : "依赖异常"
-    : healthError
-      ? "服务未连接"
-      : "检测中";
-  const engineClass = health
-    ? health.status === "ok"
-      ? "is-ok"
-      : "is-bad"
-    : healthError
-      ? "is-bad"
-      : "is-wait";
-
   const heroPlatforms = platforms.length > 0 ? platforms : PLATFORM_FALLBACK;
 
   async function runAnalysis(target: string) {
@@ -486,38 +438,14 @@ export default function App() {
         </nav>
         <div className="masthead__right">
           <AccountPanel />
-          <span className="quota-chip">
-            {ai?.configured
-              ? "AI 总结已就绪"
-              : "下载永久免费"}
-          </span>
-          <button
-            type="button"
-            className={`engine-chip ${engineClass}`}
-            onClick={() => setHealthOpen((value) => !value)}
-            aria-expanded={healthOpen}
-            aria-controls="health-panel"
-          >
-            <span className="engine-chip__dot" aria-hidden="true" />
-            {engineLabel}
-            <ChevronDownIcon
-              width={14}
-              height={14}
-              className="engine-chip__chevron"
-            />
-          </button>
         </div>
       </header>
 
-      {healthOpen ? (
-        health ? (
-          <HealthPanel health={health} />
-        ) : (
-          <div className="notice notice--error shell__notice" role="alert">
-            <AlertIcon width={16} height={16} />
-            <span>{healthError ?? "正在检测本机运行环境…"}</span>
-          </div>
-        )
+      {healthError ? (
+        <div className="notice notice--error shell__notice" role="alert">
+          <AlertIcon width={16} height={16} />
+          <span>服务未连接：{healthError}</span>
+        </div>
       ) : null}
 
       <main>
