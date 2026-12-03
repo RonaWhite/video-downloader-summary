@@ -1,63 +1,11 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { Transformer } from "markmap-lib";
 import { Markmap } from "markmap-view";
-import { groupKnowledge } from "../notes";
+import { buildMindmapMarkdown } from "../notes";
 import type { Notes } from "../summaryApi";
 
-const TYPE_LABELS: Record<string, string> = {
-  concept: "核心概念",
-  method: "方法步骤",
-  conclusion: "关键结论",
-};
-
-const MAX_POINT_CHARS = 56;
 /** 节点正文超过这个像素宽度就换行，避免长句把整张图撑宽、自动缩放后看不清。 */
 const NODE_MAX_WIDTH = 260;
-
-/** 把一段文字压成单行，过长时截断到 120 字以内。 */
-function clip(text: string, max = MAX_POINT_CHARS) {
-  const value = text.replace(/\s+/g, " ").trim();
-  if (value.length <= max) return value;
-  return `${value.slice(0, max).trimEnd()}…`;
-}
-
-/** 标题同样要压成单行，避免 markdown 标题语法被换行打断。 */
-function heading(text: string) {
-  return clip(text.replace(/\s+/g, " ").trim() || "未命名", 200);
-}
-
-/**
- * 由学习笔记拼出 markmap 的 Markdown。
- *
- * 知识点按原文依据归到对应章节下面，和「学习笔记」面板保持同一棵树；
- * 归不进任何章节的通用概念放在「延伸概念」里，不再单独列一份「核心知识」。
- */
-function buildMindmapMarkdown(notes: Notes | null) {
-  const { groups, loose } = groupKnowledge(notes);
-  const nodes: string[] = [];
-  for (const { chapter, points } of groups) {
-    const body = chapter.summary?.trim();
-    const children = [`- ${clip(body)}`];
-    for (const point of points) {
-      const label = TYPE_LABELS[point.type] ?? "";
-      const text = point.explanation?.trim();
-      const value = text ? (label ? `[${label}] ${clip(text)}` : clip(text)) : label;
-      children.push(`- ${point.title ? `**${heading(point.title)}**：` : ""}${value}`);
-    }
-    nodes.push(`### ${heading(chapter.title)}\n${children.filter(Boolean).join("\n")}`);
-  }
-  if (loose.length) {
-    const children = loose.map((point) => {
-      const label = TYPE_LABELS[point.type] ?? "";
-      const text = point.explanation?.trim();
-      const value = text ? (label ? `[${label}] ${clip(text)}` : clip(text)) : label;
-      return `- ${point.title ? `**${heading(point.title)}**：` : ""}${value}`;
-    });
-    nodes.push(`## 延伸概念\n${children.join("\n")}`);
-  }
-  if (!nodes.length) return "";
-  return ["# 学习导图", ...nodes].join("\n\n");
-}
 
 export function NoteMindmap({ notes }: { notes: Notes | null }) {
   const host = useRef<HTMLDivElement>(null);
@@ -79,6 +27,7 @@ export function NoteMindmap({ notes }: { notes: Notes | null }) {
         spacingVertical: 10,
         nodeMinHeight: 18,
         maxWidth: NODE_MAX_WIDTH,
+        // 默认只展开到章节一层，避免几十个要点一次铺满、自动缩放后字看不清。
         initialExpandLevel: 2,
         maxInitialScale: 1.2,
       },

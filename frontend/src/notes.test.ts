@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { groupKnowledge, sourceCount } from "./notes";
+import { buildMindmapMarkdown, groupKnowledge, sourceCount } from "./notes";
 import type { Notes } from "./summaryApi";
 
 function point(title: string, ids: string[], type = "concept") {
@@ -91,5 +91,26 @@ describe("groupKnowledge", () => {
 describe("sourceCount", () => {
   it("统计原文依据条数", () => {
     expect(sourceCount(chapter("x", ["a", "b", "c"]))).toBe(3);
+  });
+});
+
+describe("buildMindmapMarkdown", () => {
+  it("章节与延伸概念使用同一级标题，避免浅层标题吞掉章节树", () => {
+    const notes: Notes = {
+      overview: "总览",
+      limitations: [],
+      chapters: [chapter("第一章", ["s1"]), chapter("第二章", ["s2"])],
+      knowledge_points: [point("章内概念", ["s1"]), point("跨章概念", ["s9"])],
+    };
+    const md = buildMindmapMarkdown(notes);
+    expect(md.startsWith("# 学习导图")).toBe(true);
+    expect(md).toContain("## 第一章");
+    expect(md).toContain("## 第二章");
+    expect(md).toContain("## 延伸概念");
+    expect(md).not.toContain("### ");
+  });
+
+  it("没有笔记时返回空字符串", () => {
+    expect(buildMindmapMarkdown(null)).toBe("");
   });
 });
