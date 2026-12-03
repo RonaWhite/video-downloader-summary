@@ -1,4 +1,12 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Summary, Segment, SourceItem } from "../summaryApi";
 import {
   getSummary,
@@ -11,6 +19,7 @@ import {
   linkMedia,
 } from "../summaryApi";
 import { formatDuration } from "../format";
+import { groupKnowledge } from "../notes";
 import { MediaPlayer } from "./MediaPlayer";
 import type { PlayerHandle } from "./MediaPlayer";
 
@@ -400,6 +409,7 @@ export function LearningDesk({
     }
   }
   const result = current?.result;
+  const grouped = useMemo(() => groupKnowledge(result ?? null), [result]);
   const historyVisible = docked || historyOpen;
   return (
     <section
@@ -706,8 +716,7 @@ export function LearningDesk({
           <article className="panel learning-content">
             <div className="note-tabs" role="tablist" aria-label="笔记内容">
               {[
-                ["notes", "笔记"],
-                ["knowledge", "核心知识"],
+                ["notes", "学习笔记"],
                 ["mindmap", "思维导图"],
                 ["transcript", "转录原文"],
               ].map(([id, label]) => (
@@ -766,14 +775,55 @@ export function LearningDesk({
                     {result.chapters.length > 0 && (
                       <>
                         <h3 className="note-section-title">章节大纲</h3>
-                        {result.chapters.map((c, i) => (
+                        {grouped.groups.map(({ chapter, points }, i) => (
                           <section className="knowledge-card" key={i}>
-                            <span className="note-number">
-                              {String(i + 1).padStart(2, "0")}
-                            </span>
-                            <h3>{c.title}</h3>
-                            <p>{c.summary}</p>
-                            {sources(c)}
+                            <h3 className="knowledge-card__title">
+                              <span className="note-number">
+                                {String(i + 1).padStart(2, "0")}
+                              </span>
+                              <span>{chapter.title}</span>
+                            </h3>
+                            <p className="knowledge-card__lead">
+                              {chapter.summary}
+                            </p>
+                            {points.length > 0 && (
+                              <ul className="note-points">
+                                {points.map((p, k) => (
+                                  <li key={k}>
+                                    <span className="note-point__title">
+                                      {p.title}
+                                    </span>
+                                    <span className="note-point__body">
+                                      {p.explanation}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            {sources(chapter)}
+                          </section>
+                        ))}
+                      </>
+                    )}
+                    {grouped.loose.length > 0 && (
+                      <>
+                        <h3 className="note-section-title">延伸概念</h3>
+                        {grouped.loose.map((p, i) => (
+                          <section className="knowledge-card" key={i}>
+                            <h3 className="knowledge-card__title">
+                              <span className="knowledge-type">
+                                {{
+                                  concept: "核心概念",
+                                  method: "方法步骤",
+                                  conclusion: "关键结论",
+                                }[p.type] ?? "知识点"}
+                              </span>
+                              <span>{p.title}</span>
+                            </h3>
+                            <p className="knowledge-card__lead">
+                              {p.explanation}
+                            </p>
+                            {sources(p)}
                           </section>
                         ))}
                       </>
@@ -784,27 +834,9 @@ export function LearningDesk({
                     学习笔记尚未生成。已完成的转录可在“转录原文”中查看。
                   </p>
                 ))}
-              {tab === "knowledge" &&
-                (result?.knowledge_points.map((p, i) => (
-                  <section className="knowledge-card" key={i}>
-                    <span className="knowledge-type">
-                      {{
-                        concept: "核心概念",
-                        method: "方法步骤",
-                        conclusion: "关键结论",
-                      }[p.type] ?? "知识点"}
-                    </span>
-                    <h3>{p.title}</h3>
-                    <p>{p.explanation}</p>
-                    {sources(p)}
-                  </section>
-                )) ?? <p>核心知识生成后会出现在这里。</p>)}
               {tab === "mindmap" && (
                 <Suspense fallback={<p className="learning-empty">正在加载思维导图…</p>}>
-                  <NoteMindmap
-                    chapters={result?.chapters ?? []}
-                    knowledgePoints={result?.knowledge_points ?? []}
-                  />
+                  <NoteMindmap notes={result ?? null} />
                 </Suspense>
               )}
               {tab === "transcript" && (

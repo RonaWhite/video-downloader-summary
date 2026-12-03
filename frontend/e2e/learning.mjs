@@ -41,8 +41,8 @@ try {
       ),
     );
     check(
-      `${width}px 四个内容视图`,
-      (await page.getByRole("tab").count()) === 4,
+      `${width}px 三个内容视图`,
+      (await page.getByRole("tab").count()) === 3,
     );
     check(
       `${width}px 去除固定额度`,
@@ -53,6 +53,12 @@ try {
       path: `${dir}/${width}-transcript.png`,
       fullPage: true,
     });
+    // 转录原文是异步拉取的，先等首行出现再统计，避免截图耗时波动造成假失败。
+    await page
+      .locator(".transcript-line")
+      .first()
+      .waitFor({ timeout: 15000 })
+      .catch(() => {});
     const lines = await page.locator(".transcript-line").count();
     check(`${width}px 转录已显示`, lines > 0, `sentences=${lines}`);
     if (lines) {
@@ -68,7 +74,7 @@ try {
       );
       await page.getByLabel("搜索全部原文").fill("");
     }
-    await page.getByRole("tab", { name: "章节大纲", exact: true }).click();
+    await page.getByRole("tab", { name: "学习笔记", exact: true }).click();
     if (await page.locator(".note-sources button").count()) {
       await page.getByRole("button", { name: "查看原文依据", exact: true }).last().click();
       await page
@@ -76,7 +82,6 @@ try {
         .waitFor({ timeout: 10000 });
       check(`${width}px 知识回查定位`, true);
     }
-    await page.getByRole("tab", { name: "概览", exact: true }).click();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: `${dir}/${width}-overview.png`,

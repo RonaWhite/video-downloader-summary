@@ -26,6 +26,10 @@ from .storage import Store
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 CANCEL_GRACE = 6.0
 ACTIVE_STATUSES = ("queued", "downloading", "postprocessing", "cancelling")
+# 进程退出后，事件文件可能还有最后一行没被读全（写入方刚 flush、或行尾尚未落盘）。
+# 收尾时在这段时间内持续补读，避免把「已写好 result 但尾部没读完」误判成 worker_crashed。
+SETTLE_SECONDS = 1.0
+SETTLE_STEP = 0.05
 
 
 class SchedulerError(Exception):
@@ -374,20 +378,38 @@ class Scheduler:
                     pass
                 self._finalize(running, code)
 
-    def _drain(self, running: Running) -> None:
+    def _drain(self, running: Running, final: bool = False) -> int:
+        """把事件文件里新增的完整行读进来，返回读到的完整行数。
+
+        ``final=True`` 表示进程已经退出、文件不会再增长：这时文件末尾没有换行的
+        半行也可能是完整的 JSON 事件（worker 正常退出时最后一行可能刚好没带换行），
+        允许整行解析成功后计入；解析失败仍不推进 offset，等下一次再读。
+        """
         try:
             with open(running.event_path, "rb") as handle:
                 handle.seek(running.offset)
                 chunk = handle.read(262144)
         except FileNotFoundError:
-            return
+            return 0
         if not chunk:
-            return
+            return 0
         if not chunk.endswith(b"\n"):
             cut = chunk.rfind(b"\n")
-            if cut == -1:
-                return
-            chunk = chunk[: cut + 1]
+            tail = chunk[cut + 1 :]
+            if cut != -1:
+                chunk = chunk[: cut + 1]
+            else:
+                chunk = b""
+            if final and tail.strip():
+                try:
+                    event = json.loads(tail.decode("utf-8", errors="replace"))
+                except ValueError:
+                    event = None
+                if isinstance(event, dict):
+                    chunk = chunk + tail
+        if not chunk:
+            return 0
+        handled = 0
         running.offset += len(chunk)
         for line in chunk.decode("utf-8", errors="replace").splitlines():
             line = line.strip()
@@ -398,6 +420,24 @@ class Scheduler:
             except ValueError:
                 continue
             self._handle_event(running, event)
+            handled += 1
+        return handled
+
+    def _settle(self, running: Running) -> None:
+        """进程已退出后补读尾部事件，最多等 SETTLE_SECONDS。
+
+        worker 的 EventWriter 逐行 flush，但「进程退出」与「最后一行可见」之间在
+        Windows 上不是原子的：文件大小可能还没更新，或最后一行刚好缺换行。这里用
+        有上限的重试代替一次性读取，读不到也不阻塞调度线程太久。
+        """
+        deadline = time.time() + SETTLE_SECONDS
+        while True:
+            self._drain(running, final=True)
+            if running.result is not None or running.error is not None or running.cancelled:
+                return
+            if time.time() >= deadline:
+                return
+            time.sleep(SETTLE_STEP)
 
     def _handle_event(self, running: Running, event: dict[str, Any]) -> None:
         kind = event.get("t")
@@ -446,7 +486,10 @@ class Scheduler:
         shutil.rmtree(running.work_dir, ignore_errors=True)
 
     def _finish_running(self, running: Running, exit_code: int) -> None:
-        self._drain(running)
+        if running.timed_out or running.cancelled or running.cancel_requested is not None:
+            self._drain(running)
+        else:
+            self._settle(running)
         running.tree.close()
         try:
             running.log_handle.close()
@@ -464,7 +507,9 @@ class Scheduler:
             self.store.finish_analysis_failure(
                 running.task_id, "timeout", "解析超时，已终止进程树"
             )
-        elif running.result and running.result.get("title") and exit_code == 0:
+        elif running.result and running.result.get("title"):
+            # result 事件是解析的权威输出：只要它完整落盘，退出码非 0 也照样采信
+            # （worker 可能在写完结果后、关闭事件文件时才异常退出）。
             data = {
                 "title": running.result["title"],
                 "uploader": running.result.get("uploader"),

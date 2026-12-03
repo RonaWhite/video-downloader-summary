@@ -1,6 +1,8 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { Transformer } from "markmap-lib";
 import { Markmap } from "markmap-view";
+import { groupKnowledge } from "../notes";
+import type { Notes } from "../summaryApi";
 
 const TYPE_LABELS: Record<string, string> = {
   concept: "核心概念",
@@ -25,61 +27,41 @@ function heading(text: string) {
 }
 
 /**
- * 由已有的章节与知识点拼出 markmap 的 Markdown。
- * 空的分组不生成标题，避免出现空节点。
+ * 由学习笔记拼出 markmap 的 Markdown。
+ *
+ * 知识点按原文依据归到对应章节下面，和「学习笔记」面板保持同一棵树；
+ * 归不进任何章节的通用概念放在「延伸概念」里，不再单独列一份「核心知识」。
  */
-function buildMindmapMarkdown(
-  chapters: MindmapChapter[],
-  knowledgePoints: MindmapKnowledgePoint[],
-) {
-  const chapterNodes = chapters
-    .map((chapter) => {
-      const body = chapter.summary?.trim();
-      return [`### ${heading(chapter.title)}`, body ? `- ${clip(body)}` : ""]
-        .filter(Boolean)
-        .join("\n");
-    })
-    .filter(Boolean);
-  const knowledgeNodes = knowledgePoints
-    .map((point) => {
-      const body = point.explanation?.trim();
+function buildMindmapMarkdown(notes: Notes | null) {
+  const { groups, loose } = groupKnowledge(notes);
+  const nodes: string[] = [];
+  for (const { chapter, points } of groups) {
+    const body = chapter.summary?.trim();
+    const children = [`- ${clip(body)}`];
+    for (const point of points) {
       const label = TYPE_LABELS[point.type] ?? "";
-      const value = body ? (label ? `[${label}] ${clip(body)}` : clip(body)) : label ? `[${label}]` : "";
-      return [`### ${heading(point.title)}`, value ? `- ${value}` : ""]
-        .filter(Boolean)
-        .join("\n");
-    })
-    .filter(Boolean);
-  if (!chapterNodes.length && !knowledgeNodes.length) return "";
-  const sections = ["# 学习导图"];
-  if (chapterNodes.length) sections.push("## 章节大纲", chapterNodes.join("\n\n"));
-  if (knowledgeNodes.length) sections.push("## 核心知识", knowledgeNodes.join("\n\n"));
-  return sections.join("\n\n");
+      const text = point.explanation?.trim();
+      const value = text ? (label ? `[${label}] ${clip(text)}` : clip(text)) : label;
+      children.push(`- ${point.title ? `**${heading(point.title)}**：` : ""}${value}`);
+    }
+    nodes.push(`### ${heading(chapter.title)}\n${children.filter(Boolean).join("\n")}`);
+  }
+  if (loose.length) {
+    const children = loose.map((point) => {
+      const label = TYPE_LABELS[point.type] ?? "";
+      const text = point.explanation?.trim();
+      const value = text ? (label ? `[${label}] ${clip(text)}` : clip(text)) : label;
+      return `- ${point.title ? `**${heading(point.title)}**：` : ""}${value}`;
+    });
+    nodes.push(`## 延伸概念\n${children.join("\n")}`);
+  }
+  if (!nodes.length) return "";
+  return ["# 学习导图", ...nodes].join("\n\n");
 }
 
-interface MindmapChapter {
-  title: string;
-  summary: string;
-}
-
-interface MindmapKnowledgePoint {
-  title: string;
-  explanation: string;
-  type: string;
-}
-
-export function NoteMindmap({
-  chapters,
-  knowledgePoints,
-}: {
-  chapters: MindmapChapter[];
-  knowledgePoints: MindmapKnowledgePoint[];
-}) {
+export function NoteMindmap({ notes }: { notes: Notes | null }) {
   const host = useRef<HTMLDivElement>(null);
-  const markdown = useMemo(
-    () => buildMindmapMarkdown(chapters, knowledgePoints),
-    [chapters, knowledgePoints],
-  );
+  const markdown = useMemo(() => buildMindmapMarkdown(notes), [notes]);
 
   useLayoutEffect(() => {
     const container = host.current;
@@ -97,7 +79,7 @@ export function NoteMindmap({
         spacingVertical: 10,
         nodeMinHeight: 18,
         maxWidth: NODE_MAX_WIDTH,
-        initialExpandLevel: 3,
+        initialExpandLevel: 2,
         maxInitialScale: 1.2,
       },
       root,
@@ -135,6 +117,7 @@ export function NoteMindmap({
   return (
     <div className="note-mindmap" ref={host}>
       <svg className="note-mindmap__svg" role="img" aria-label="学习内容思维导图" />
+      <p className="note-mindmap__hint">点章节右侧的圆点可以展开该章的要点</p>
     </div>
   );
 }

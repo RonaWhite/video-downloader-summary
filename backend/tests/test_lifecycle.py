@@ -162,6 +162,60 @@ def test_drain_preserves_partial_event_and_ignores_bad_json(state):
     assert running.result['title'] == 'ok'
 
 
+def test_drain_final_accepts_complete_line_without_newline(state):
+    """进程退出后，末尾没有换行的完整 JSON 事件仍然要收下。"""
+    scheduler, store, analysis, option = state
+    running = make_running(scheduler, analysis, kind='analyze')
+    payload = json.dumps({'t': 'result', 'title': '尾行无换行'}, ensure_ascii=False)
+    running.event_path.write_bytes(payload.encode('utf-8'))
+    assert scheduler._drain(running, final=True) == 1
+    assert running.result['title'] == '尾行无换行'
+
+
+def test_drain_final_keeps_truncated_tail_unread(state):
+    """剪断的半行即使 final 也不能猜，offset 不推进。"""
+    scheduler, store, analysis, option = state
+    running = make_running(scheduler, analysis, kind='analyze')
+    running.event_path.write_bytes(b'{"t":"result","title":"half')
+    assert scheduler._drain(running, final=True) == 0
+    assert running.offset == 0
+    assert running.result is None
+
+
+def test_settle_picks_up_event_written_after_process_exit(state, monkeypatch):
+    """worker 已退出但最后一行稍后才可见时，不能判成 worker_crashed。"""
+    scheduler, store, analysis, option = state
+    monkeypatch.setattr('app.scheduler.SETTLE_SECONDS', 1.0)
+    running = make_running(scheduler, analysis, kind='analyze')
+    running.event_path.write_bytes(b'{"t":"progress","status":"downloading"}\n')
+
+    import threading
+    def late_write():
+        time.sleep(0.2)
+        with running.event_path.open('ab') as handle:
+            handle.write(json.dumps({'t': 'result', 'title': '迟到结果'}).encode('utf-8'))
+    writer = threading.Thread(target=late_write)
+    writer.start()
+    try:
+        scheduler._finish_running(running, 0)
+    finally:
+        writer.join()
+    assert running.result['title'] == '迟到结果'
+    assert store.get_analysis(analysis['id'])['status'] == 'succeeded'
+    assert store.get_analysis(analysis['id'])['title'] == '迟到结果'
+
+
+def test_cancel_path_does_not_wait_for_settle(state, monkeypatch):
+    """取消时不必补读，避免退任务变慢。"""
+    scheduler, store, analysis, option = state
+    calls = []
+    monkeypatch.setattr(scheduler, '_settle', lambda running: calls.append('settle'))
+    running = make_running(scheduler, analysis, kind='analyze')
+    running.cancelled = True
+    scheduler._finish_running(running, 3)
+    assert calls == []
+
+
 def test_dto_whitelists_private_fields_and_bad_json(state):
     scheduler, store, analysis, option = state
     public = analysis_dto(analysis)
