@@ -1,24 +1,32 @@
-"""会员购买（Stripe Checkout）。
+"""会员购买（爱发电 / Stripe Checkout）。
 
 设计要点（对应用户确认的方案）：
 - 一次性买 30 天，不自动续费。付款成功后从「当前有效期」往后加 30 天。
 - 会员权益：学习总结不限次数；视频下载本来就免费、不受影响。
 - 金额只由服务端决定，前端传什么都忽略。
 - 幂等：同一订单只会兑现一次（订单状态机 pending -> paid），
-  Stripe 重发 webhook、用户刷新成功页、狂点按钮都不会重复加时长。
-- 安全：webhook 必须验签；充值成功页只当作「提示」，真正的开通依据是
-  验签通过的 webhook 或服务端主动向 Stripe 查询并确认 payment_status=paid。
+  支付平台重发通知、用户刷新成功页、狂点按钮都不会重复加时长。
+- 安全：Stripe webhook 必须验签；充值成功页只当作「提示」，真正的开通依据是
+  验签通过的 webhook 或服务端主动向支付平台查询并确认已付款。
 
-没有 Stripe 密钥时进入「离线模拟」模式：创建订单后返回一个本地模拟收银台，
-走的是与真实支付完全相同的兑现函数，方便无外网时把全流程测通。
+三种运行状态，按配置自动选择（优先级从上到下）：
+1. 爱发电：配了 user_id + api_token + plan_id 时启用，走爱发电收银台。
+   爱发电不支持回跳参数，所以用「主动查单」确认：下单时把本站订单号塞进
+   custom_order_id，用户支付完回到本站后，服务端翻页查订单列表按它匹配。
+2. Stripe：配了 STRIPE_SECRET_KEY 时启用，走 Stripe 托管收银台。
+3. 本地演示：两者都没配，创建订单后返回一个本地模拟收银台，
+   走的是与真实支付完全相同的兑现函数，方便无外网时把全流程测通。
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import secrets
 import time
 from dataclasses import dataclass
 from typing import Any
+
+import httpx
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -60,9 +68,15 @@ CREATE TABLE IF NOT EXISTS billing_events(
  created_at REAL NOT NULL);
 """
 
-# Stripe 的最小/最大金额限制（美分），用于提前拦下配置错误。
+# 金额下限/上限（货币最小单位，人民币即分），用于提前拦下配置错误。
 MIN_AMOUNT = 50
 MAX_AMOUNT = 99_999_999
+
+# 只影响展示；下单价仍以服务端配置为准。
+CURRENCY_SYMBOLS = {"cny": "¥", "usd": "$", "hkd": "HK$"}
+
+AFDIAN_API = "https://afdian.com/api/open"
+AFDIAN_CHECKOUT = "https://afdian.com/order/create"
 
 
 class BillingError(Exception):
@@ -95,13 +109,14 @@ class Plan:
             "currency": self.currency,
             "note": self.note,
             "price": f"{self.amount / 100:.2f}",
-            "price_label": f"{self.currency.upper()} {self.amount / 100:.2f}",
+            "price_label": f"{CURRENCY_SYMBOLS.get(self.currency, self.currency.upper() + ' ')}"
+                           f"{self.amount / 100:.2f}",
         }
 
 
 def plans_for(settings) -> list[Plan]:
     """Only server-side configuration decides what can be bought and for how much."""
-    currency = (settings.billing_currency or "usd").lower()
+    currency = (settings.billing_currency or "cny").lower()
     amount = max(MIN_AMOUNT, min(MAX_AMOUNT, int(settings.billing_price_30d)))
     return [
         Plan(
@@ -160,8 +175,17 @@ class Billing:
         self.settings = settings
         self.auth = auth
         self._conn = auth._conn
-        self.mock = not bool(settings.stripe_secret_key)
+        self.afdian = bool(
+            settings.afdian_user_id and settings.afdian_api_token and settings.afdian_plan_id
+        )
+        self.mock = not self.afdian and not bool(settings.stripe_secret_key)
         self._stripe = None
+
+    @property
+    def provider(self) -> str:
+        if self.afdian:
+            return "afdian"
+        return "mock" if self.mock else "stripe"
 
     def init_tables(self) -> None:
         init(self._conn())
@@ -187,6 +211,7 @@ class Billing:
         plan = plans_for(self.settings)[0]
         return {
             "mock": self.mock,
+            "provider": self.provider,
             "currency": plan.currency,
             "plans": [plan.public() for plan in plans_for(self.settings)],
             "member": bool(item and item["active"]),
@@ -224,15 +249,119 @@ class Billing:
                 " provider, session_id, payment_intent, idempotency_key, created_at, updated_at,"
                 " paid_at, raw_json) VALUES(?,?,?,?,?,?,'pending',?,NULL,NULL,?,?,?,NULL,NULL)",
                 (order_id, owner, plan.id, plan.days, plan.amount, plan.currency,
-                 "mock" if self.mock else "stripe", key, now, now),
+                 self.provider, key, now, now),
             )
             conn.execute("COMMIT")
         except BaseException:
             conn.execute("ROLLBACK")
             raise
+        if self._reuse_url(order_id):
+            return dict(conn.execute("SELECT * FROM billing_orders WHERE id=?", (order_id,)).fetchone())
+        if self.afdian:
+            return self._start_afdian(order_id, plan)
         if self.mock:
             return dict(conn.execute("SELECT * FROM billing_orders WHERE id=?", (order_id,)).fetchone())
         return self._start_stripe(order_id, plan, owner, base)
+
+    def _reuse_url(self, order_id: str) -> bool:
+        """Pending order that already has a checkout URL: hand back the same one.
+
+        Idempotent retries must not create a second payment link for one order.
+        """
+        row = self._conn().execute(
+            "SELECT raw_json FROM billing_orders WHERE id=? AND status='pending'", (order_id,)
+        ).fetchone()
+        if not row or not row["raw_json"]:
+            return False
+        try:
+            return bool(json.loads(row["raw_json"]).get("url"))
+        except ValueError:
+            return False
+
+    # ---- 爱发电 ----------------------------------------------------------
+    def _afdian_sign(self, params: str, ts: int) -> str:
+        raw = (
+            f"{self.settings.afdian_api_token}params{params}ts{ts}"
+            f"user_id{self.settings.afdian_user_id}"
+        )
+        return hashlib.md5(raw.encode("utf-8")).hexdigest()
+
+    def _afdian_call(self, endpoint: str, query: dict, timeout: float = 12.0) -> dict:
+        """One signed call to 爱发电's open API.
+
+        `params` must be sent as the exact same JSON string that was signed,
+        so the payload is built once and reused verbatim.
+        """
+        params = json.dumps(query, ensure_ascii=False, separators=(",", ":"))
+        ts = int(time.time())
+        payload = {
+            "user_id": self.settings.afdian_user_id,
+            "params": params,
+            "ts": ts,
+            "sign": self._afdian_sign(params, ts),
+        }
+        try:
+            res = httpx.post(f"{AFDIAN_API}/{endpoint}", json=payload, timeout=timeout)
+            res.raise_for_status()
+            body = res.json()
+        except Exception as exc:  # noqa: BLE001 - surfaced as a structured error
+            raise BillingError("afdian_error", f"连接爱发电失败：{exc}", 502) from None
+        if int(body.get("ec") or 0) != 200:
+            raise BillingError(
+                "afdian_error",
+                f"爱发电返回错误：{body.get('em') or '未知错误'}",
+                502,
+            )
+        return body
+
+    def _start_afdian(self, order_id: str, plan: Plan) -> dict:
+        url = (
+            f"{AFDIAN_CHECKOUT}?plan_id={self.settings.afdian_plan_id}"
+            f"&product_type=0&month=1&custom_order_id={order_id}"
+        )
+        conn = self._conn()
+        conn.execute(
+            "UPDATE billing_orders SET updated_at=?, raw_json=? WHERE id=?",
+            (time.time(), json.dumps({"url": url}, ensure_ascii=False), order_id),
+        )
+        order = dict(conn.execute("SELECT * FROM billing_orders WHERE id=?", (order_id,)).fetchone())
+        order["checkout_url"] = url
+        return order
+
+    def confirm_afdian(self, order_id: str, owner: str) -> dict:
+        """问爱发电「这笔本站订单付钱了没」，付了才发会员。
+
+        爱发电没有按 custom_order_id 查询的接口，只能翻页拉订单列表再匹配。
+        用户可能刚付款，爱发电侧还有延迟，所以只回「还在确认中」不报错。
+        """
+        row = self.order(order_id, owner)
+        if row["provider"] != "afdian":
+            raise BillingError("wrong_provider", "这笔订单不是爱发电订单。", 400)
+        if row["status"] == "paid":
+            item = membership(self._conn(), owner)
+            return {
+                "order_id": order_id, "status": "paid",
+                "member": bool(item and item["active"]),
+                "expires_at": iso(item["expires_at"]) if item else None,
+            }
+        for page in range(1, 6):
+            body = self._afdian_call("query-order", {"page": page})
+            data = body.get("data") or {}
+            for item in data.get("list") or []:
+                if str(item.get("custom_order_id") or "") != order_id:
+                    continue
+                if int(item.get("status") or 0) != 2:
+                    break
+                result = self.fulfill(
+                    order_id,
+                    str(item.get("out_trade_no") or "") or None,
+                    str(item.get("out_trade_no") or "") or None,
+                )
+                result["status"] = "paid"
+                return result
+            if page >= int(data.get("total_page") or 0):
+                break
+        return {"order_id": order_id, "status": "pending", "member": False, "expires_at": None}
 
     def _start_stripe(self, order_id: str, plan: Plan, owner: str, base: str) -> dict:
         stripe = self.stripe()
@@ -402,7 +531,7 @@ class Billing:
 
     def mock_pay(self, order_id: str, owner: str) -> dict:
         if not self.mock:
-            raise BillingError("mock_disabled", "当前已接入真实 Stripe，模拟支付不可用。", 403)
+            raise BillingError("mock_disabled", "当前已接入真实支付，模拟支付不可用。", 403)
         row = self.order(order_id, owner)
         if row["status"] == "paid":
             item = membership(self._conn(), owner)
@@ -452,6 +581,14 @@ def install_billing_routes(app, billing: Billing):
                 url = (json.loads(again["raw_json"] or "{}").get("url") if again else None)
             body["checkout_url"] = url
         return body
+
+    @router.post("/orders/{order_id}/confirm-afdian")
+    def confirm_afdian(order_id: str, request: Request):
+        user = require_user(request)
+        # Each check fans out to 爱发电's order list; keep a single client from
+        # hammering their API (and us) by reloading the page in a loop.
+        billing.auth.rate("afdian", user["id"], 20)
+        return billing.confirm_afdian(order_id, user["owner_sid"])
 
     @router.post("/orders/{order_id}/mock-pay")
     def mock_pay(order_id: str, request: Request):

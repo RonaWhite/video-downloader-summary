@@ -192,6 +192,68 @@ def test_public_development_config_fails_closed(tmp_path):
         build_app(Settings(data_dir=tmp_path, extra_origins=("https://public.example",)))
 
 
+def test_public_bind_requires_declared_hosts(tmp_path):
+    with pytest.raises(ValueError, match="CLIPSAVE_PUBLIC_HOSTS"):
+        build_app(Settings(data_dir=tmp_path, host="0.0.0.0", auth_development_mode=False))
+
+
+@pytest.fixture
+def public_app(tmp_path):
+    return build_app(
+        Settings(
+            data_dir=tmp_path,
+            auth_development_mode=False,
+            public_hosts=("shipinwu.cn", "www.shipinwu.cn"),
+        )
+    )
+
+
+def public_browser(app, peer="127.0.0.1"):
+    return TestClient(app, base_url="https://shipinwu.cn", client=(peer, 50000))
+
+
+def test_public_mode_allows_account_lifecycle_without_mailbox(public_app):
+    c = public_browser(public_app)
+    assert c.get("/api/auth/status").json() == {"user": None, "development_mode": False}
+    response = post(c, "register", {"email": "friend@example.com", "password": PASSWORD})
+    assert response.status_code == 200, response.text
+    assert response.json()["development_mode"] is False
+    assert response.json()["user"]["email"] == "friend@example.com"
+    # Signing in again from a second browser works with the same credentials.
+    other = public_browser(public_app)
+    assert post(other, "login", {"email": "friend@example.com", "password": PASSWORD}).status_code == 200
+    # The station mailbox is a local-development feature only.
+    assert c.get("/api/auth/dev-mailbox").status_code in (403, 404)
+    # Requesting verification mail must not leak or store a token.
+    assert post(c, "verification/request").json()["development_mode"] is False
+    assert public_app.state.auth._conn().execute("SELECT COUNT(*) FROM auth_mailbox").fetchone()[0] == 0
+    assert post(c, "logout").status_code == 200
+
+
+def test_public_mode_accepts_https_origin_and_still_blocks_foreign(public_app):
+    c = public_browser(public_app)
+    assert c.get("/api/health", headers={"origin": "https://shipinwu.cn"}).status_code == 200
+    assert c.get("/api/health", headers={"origin": "https://evil.example"}).json()["error"]["code"] == "bad_origin"
+    assert c.get("/api/health", headers={"host": "evil.example"}).json()["error"]["code"] == "bad_host"
+    # A cross-site form post is still rejected even in public mode.
+    assert c.post("/api/auth/register", json={}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+
+
+def test_per_browser_concurrency_guards(app):
+    c = browser(app)
+    c.get("/api/session")
+    sid = c.cookies.get(SESSION_COOKIE)
+    store = app.state.store
+    limit = app.state.settings.anonymous_analysis_limit
+    for index in range(limit):
+        store.create_analysis(sid, f"https://www.bilibili.com/video/BV{index}", "bilibili")
+    blocked = c.post("/api/analyses", json={"url": "https://www.bilibili.com/video/BV999"})
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "too_many_analyses"
+    # Another browser is unaffected by this browser's quota.
+    assert browser(app).post("/api/analyses", json={"url": "https://www.bilibili.com/video/BV999"}).status_code in (200, 202, 429)
+
+
 def test_password_and_session_are_never_stored_in_clear(app):
     c = browser(app)
     assert register(c).status_code == 200

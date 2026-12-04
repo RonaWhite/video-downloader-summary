@@ -17,7 +17,7 @@ from app.storage import Store
 
 @pytest.fixture
 def state(tmp_path):
-    settings = Settings(data_dir=tmp_path / 'data', queue_limit=2)
+    settings = Settings(data_dir=tmp_path / 'data', queue_limit=2, anonymous_job_limit=10)
     settings.ensure_dirs()
     store = Store(settings.db_path)
     store.init()

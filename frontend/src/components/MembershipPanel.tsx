@@ -1,13 +1,32 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  confirmCheckout, consumeBillingReturn, getBillingStatus, mockPayOrder,
-  newIdempotencyKey, startCheckout,
+  confirmAfdianOrder, confirmCheckout, consumeBillingReturn, forgetAfdianOrder,
+  getBillingStatus, mockPayOrder, newIdempotencyKey, pendingAfdianOrder,
+  rememberAfdianOrder, startCheckout,
 } from "../billingApi";
 import type { BillingStatus } from "../billingApi";
 import { getAuthStatus } from "../authApi";
 
 function describe(error: unknown) {
   return error instanceof Error ? error.message : "操作失败，请重试。";
+}
+
+/** Join a provider error and our own hint without doubling the trailing period. */
+function withHint(error: unknown, hint: string) {
+  return `${describe(error).replace(/[。！？!?.]+$/, "")}。${hint}`;
+}
+
+/**
+ * Provider errors are written for whoever is setting the project up, not for a
+ * buyer. When the channel itself is misconfigured (bad token/signature), say so
+ * plainly instead of surfacing the supplier's raw wording to a paying user.
+ */
+function payError(error: unknown) {
+  const message = describe(error);
+  if (/爱发电|afdian/i.test(message) && /token|sign|配置|user_id/i.test(message)) {
+    return "支付通道暂时不可用，请稍后再试或直接联系作者。如果已经扣款，请联系作者补发会员。";
+  }
+  return withHint(error, "如果确实已经付款，可以稍后再点「我已支付，刷新状态」。");
 }
 
 function until(iso: string | null) {
@@ -20,12 +39,15 @@ function until(iso: string | null) {
 /**
  * Membership purchase: one-off 30-day plan, no auto-renewal.
  *
- * Three states share one backend fulfillment path:
- *   mock   — no Stripe key configured, a local "pay" button stands in for the
- *            hosted checkout page so the whole flow can be exercised offline.
- *   stripe — a real Checkout Session; we only redirect to Stripe's hosted page.
- *   return — Stripe sends the browser back with ?billing=success&session_id=…
- *            and we ask the server to verify the session before showing success.
+ * Four states share one backend fulfillment path:
+ *   mock   — no payment provider configured, a local "pay" button stands in for
+ *            the hosted checkout page so the whole flow can be exercised offline.
+ *   stripe — a real Checkout Session; we only redirect to Stripe's hosted page,
+ *            and Stripe comes back with ?billing=success&session_id=…
+ *   afdian — 爱发电's hosted page; it does not support return parameters, so we
+ *            remember the order id locally and ask the server to look the order
+ *            up after the user comes back.
+ *   return — we ask the server to verify the payment before showing success.
  */
 export function MembershipPanel() {
   const [open, setOpen] = useState(false);
@@ -35,9 +57,11 @@ export function MembershipPanel() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [mockOrder, setMockOrder] = useState<string | null>(null);
+  const [afdianOrder, setAfdianOrder] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef(false);
   const returned = useRef(false);
+  const restored = useRef(false);
 
   async function refresh() {
     try {
@@ -81,7 +105,10 @@ export function MembershipPanel() {
       })
       .catch((e) => {
         setError(
-          `${describe(e)} 如果银行已经扣款，请稍后刷新页面；系统会通过 Stripe 支付通知自动补发会员。`,
+          withHint(
+            e,
+            "如果已经扣款，请稍后刷新页面；系统会通过支付平台的通知自动补发会员。",
+          ),
         );
       })
       .finally(() => setBusy(false));
@@ -94,6 +121,49 @@ export function MembershipPanel() {
     else if (!open && node.open) node.close();
   }, [open]);
 
+  /** 主动问服务器：这笔爱发电订单付了没。只回 pending 时不算错误。 */
+  async function checkAfdian(orderId: string, quiet = false) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    if (!quiet) setError("");
+    try {
+      const result = await confirmAfdianOrder(orderId);
+      if (result.status === "paid") {
+        forgetAfdianOrder();
+        setAfdianOrder(null);
+        setMessage(
+          result.expires_at
+            ? `支付成功，会员已开通至 ${until(result.expires_at)}。`
+            : "支付成功，会员已开通。",
+        );
+        await refresh();
+      } else {
+        setMessage(
+          "还没查到这笔订单的付款记录。爱发电到账可能有延迟，付完等一两分钟再点「我已支付，刷新状态」。",
+        );
+      }
+    } catch (e) {
+      setError(payError(e));
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
+  // 爱发电跳回来是整页加载，内存状态全丢；靠本地记录找回订单再查一次。
+  // 注意：不能复用 returned ref——Stripe 回跳的 effect 已经无条件把它置 true 了。
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    const orderId = pendingAfdianOrder();
+    if (!orderId) return;
+    setAfdianOrder(orderId);
+    setOpen(true);
+    void checkAfdian(orderId, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function buy(planId: string) {
     if (pending.current) return;
     pending.current = true;
@@ -104,7 +174,13 @@ export function MembershipPanel() {
       const order = await startCheckout(planId, newIdempotencyKey());
       if (order.mock) {
         setMockOrder(order.order_id);
-        setMessage("这是本地模拟收银台：不会真实扣款，点下面的按钮即可完成一次完整支付流程。");
+        setMessage("这是本地演示收银台：不会真实扣款，点下面的按钮即可走完一次完整支付流程。");
+        return;
+      }
+      if (order.mode === "afdian" && order.checkout_url) {
+        rememberAfdianOrder(order.order_id);
+        setAfdianOrder(order.order_id);
+        window.location.assign(order.checkout_url);
         return;
       }
       if (order.checkout_url) {
@@ -130,8 +206,8 @@ export function MembershipPanel() {
       setMockOrder(null);
       setMessage(
         result.expires_at
-          ? `模拟支付成功，会员已开通至 ${until(result.expires_at)}。`
-          : "模拟支付成功，会员已开通。",
+          ? `演示支付成功，会员已开通至 ${until(result.expires_at)}。`
+          : "演示支付成功，会员已开通。",
       );
       await refresh();
     } catch (e) {
@@ -240,17 +316,27 @@ export function MembershipPanel() {
             disabled={busy}
             onClick={() => void payMock()}
           >
-            {busy ? "正在模拟支付…" : "模拟支付成功"}
+            {busy ? "正在完成演示支付…" : "完成演示支付"}
+          </button>
+        ) : null}
+
+        {afdianOrder ? (
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={busy}
+            onClick={() => void checkAfdian(afdianOrder)}
+          >
+            {busy ? "正在查询付款记录…" : "我已支付，刷新状态"}
           </button>
         ) : null}
 
         <p className="field-note">
-          {status?.mock
-            ? "当前是本地模拟模式：没有配置 Stripe 密钥，所以不会真实扣款。"
-            : "付款在 Stripe 托管的收银台完成，本站不接触你的卡号。"}
-          {status && !status.webhook_configured && !status.mock
-            ? " 未配置支付通知密钥时，回跳页面会主动向 Stripe 核对一次订单。"
-            : ""}
+          {status?.provider === "afdian"
+            ? "付款在爱发电完成，可用微信或支付宝；本站不接触你的支付账号。回到本页后会自动核对是否到账。"
+            : status?.mock
+              ? "当前是本地演示模式：没有配置支付通道，所以不会真实扣款。"
+              : "付款在 Stripe 托管的收银台完成，本站不接触你的卡号。"}
         </p>
       </dialog>
     </>

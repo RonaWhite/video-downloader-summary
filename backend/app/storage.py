@@ -174,6 +174,13 @@ class Store:
         ).fetchone()
         return int(row["n"]) if row else 0
 
+    def count_active_analyses_for(self, session_id: str) -> int:
+        row = self._conn().execute(
+            "SELECT COUNT(*) AS n FROM analyses WHERE session_id=? AND status IN ('queued','extracting')",
+            (session_id,),
+        ).fetchone()
+        return int(row["n"]) if row else 0
+
     # ---------------- jobs ----------------
     def create_job(
         self, session_id: str, analysis: dict[str, Any], option: dict[str, Any]
@@ -267,6 +274,13 @@ class Store:
     def count_active_jobs(self) -> int:
         row = self._conn().execute(
             "SELECT COUNT(*) AS n FROM jobs WHERE status IN ('queued','downloading','postprocessing','cancelling')"
+        ).fetchone()
+        return int(row["n"]) if row else 0
+
+    def count_active_jobs_for(self, session_id: str) -> int:
+        row = self._conn().execute(
+            "SELECT COUNT(*) AS n FROM jobs WHERE session_id=? AND status IN ('queued','downloading','postprocessing','cancelling')",
+            (session_id,),
         ).fetchone()
         return int(row["n"]) if row else 0
 

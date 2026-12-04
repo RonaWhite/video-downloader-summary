@@ -73,7 +73,7 @@ export function AccountPanel() {
     setMailBusy(true); setMailError("");
     try {
       const result = await getDevMailbox();
-      if (!result.development_mode) throw new Error("测试信箱仅在本地开发模式可用。");
+      if (!result.development_mode) throw new Error("站内信箱仅在本地账号模式可用。");
       setMail(result.items);
     } catch (e) { setMailError(errorMessage(e)); }
     finally { setMailBusy(false); }
@@ -94,7 +94,7 @@ export function AccountPanel() {
         reloadIdentity();
       } else if (mode === "forgot") {
         const result = await requestPasswordReset(email.trim());
-        setMessage(result.message || "请求已处理。请在本浏览器的开发测试信箱查看可用的重置记录；不会发送真实邮件。");
+        setMessage(result.message || "请求已处理。请在本浏览器的站内信箱查看可用的重置记录；不会发送真实邮件。");
         if (result.development_mode) await loadMail();
       } else if (mode === "reset") {
         await resetPassword(token, password);
@@ -111,6 +111,7 @@ export function AccountPanel() {
     });
   }
   const user = status?.user;
+  const development = Boolean(status?.development_mode);
   const credentialForm = !user || mode === "reset" || mode === "verify";
   const needsEmail = mode === "login" || mode === "register" || mode === "forgot";
   const needsPassword = mode === "login" || mode === "register" || mode === "reset";
@@ -126,7 +127,13 @@ export function AccountPanel() {
         <h2 id="account-title">{user && !credentialForm ? "我的账号" : titles[mode]}</h2>
         <button type="button" className="btn btn--quiet btn--small" disabled={busy} onClick={close} aria-label="关闭账号窗口">关闭</button>
       </header>
-      <p className="account-dev-note">本地开发测试 · 每日免费额度与会员购买已生效，真实邮件尚未接入。不发送真实邮件，请勿使用重要账号的密码。</p>
+      <p className="account-dev-note">
+        {!status
+          ? "每日免费额度与会员购买已生效。"
+          : development
+            ? "本地账号 · 每日免费额度与会员购买已生效，真实邮件尚未接入。不发送真实邮件，请勿使用重要账号的密码。"
+            : "站内账号 · 每日免费额度与会员购买已生效。暂未接入邮件服务，因此没有邮箱验证与找回密码。"}
+      </p>
       {statusError ? <div role="alert" className="notice notice--error">{statusError}
         <button className="btn btn--quiet btn--small" onClick={() => void refreshStatus()}>重试连接</button>
       </div> : null}
@@ -135,13 +142,13 @@ export function AccountPanel() {
       {message ? <p role="status" className="account-message">{message}</p> : null}
       {user && !credentialForm ? <section className="account-profile" aria-label="当前账号">
         <p className="account-email">{user.email}</p>
-        <p>{user.email_verified ? "邮箱已验证" : "邮箱未验证"}</p>
+        <p>{user.email_verified ? "邮箱已验证" : development ? "邮箱未验证" : "账号已登录"}</p>
         <div className="account-actions">
-          {!user.email_verified ? <button className="btn btn--primary" disabled={busy} onClick={() => void run(async () => {
+          {!user.email_verified && development ? <button className="btn btn--primary" disabled={busy} onClick={() => void run(async () => {
             const result = await requestVerification();
-            setMessage(result.message || "验证请求已处理；请查看开发测试信箱，不会发送真实邮件。");
+            setMessage(result.message || "验证请求已处理；请查看站内信箱，不会发送真实邮件。");
             if (result.development_mode) await loadMail();
-          })}>生成测试验证邮件</button> : null}
+          })}>生成验证邮件</button> : null}
           <button className="btn btn--ghost" disabled={busy} onClick={() => void run(async () => {
             await logoutAccount(); reloadIdentity();
           })}>退出登录</button>
@@ -161,30 +168,30 @@ export function AccountPanel() {
                 value={password} onChange={(e) => setPassword(e.target.value)} />
               {mode !== "login" ? <span id="account-password-hint" className="field-note">使用 10–128 位密码。</span> : null}
             </div> : null}
-            {mode === "verify" ? <p>确认验证此测试链接对应的邮箱。链接仅使用一次。</p> : null}
+            {mode === "verify" ? <p>确认验证此链接对应的邮箱。链接仅使用一次。</p> : null}
             {mode === "reset" ? <p className="field-note">重置后会刷新页面，请重新登录。</p> : null}
-            {(mode === "reset" || mode === "verify") && !token ? <p role="alert">缺少测试令牌，请从本浏览器测试信箱重新选择邮件。</p> : null}
+            {(mode === "reset" || mode === "verify") && !token ? <p role="alert">缺少令牌，请从本浏览器站内信箱重新选择邮件。</p> : null}
             <button type="submit" className="btn btn--primary" disabled={busy || ((mode === "reset" || mode === "verify") && !token)}>
-              {busy ? "正在提交…" : mode === "forgot" ? "生成测试重置邮件" : titles[mode]}
+              {busy ? "正在提交…" : mode === "forgot" ? "生成重置邮件" : titles[mode]}
             </button>
           </fieldset>
         </form>
         <div className="account-actions">
           {mode !== "login" ? <button className="btn btn--quiet btn--small" disabled={busy} onClick={() => switchMode("login")}>返回登录</button> : <>
             <button className="btn btn--quiet btn--small" disabled={busy} onClick={() => switchMode("register")}>创建账号</button>
-            <button className="btn btn--quiet btn--small" disabled={busy} onClick={() => switchMode("forgot")}>忘记密码</button>
+            {development ? <button className="btn btn--quiet btn--small" disabled={busy} onClick={() => switchMode("forgot")}>忘记密码</button> : null}
           </>}
         </div>
         <p className="field-note">注册或登录后，将自动认领本浏览器尚未归属账号的匿名历史。若匿名任务仍在运行，请完成或取消后重试。</p>
       </>}
-      {status?.development_mode ? <section className="account-mailbox" aria-label="开发测试信箱">
-        <h3>开发测试信箱</h3>
-        <p className="field-note">仅显示当前浏览器关联的测试邮件，不发送真实邮件，也不能按任意邮箱查询。</p>
+      {status?.development_mode ? <section className="account-mailbox" aria-label="站内信箱">
+        <h3>站内信箱</h3>
+        <p className="field-note">仅显示当前浏览器关联的验证与重置邮件，不发送真实邮件，也不能按任意邮箱查询。</p>
         <button type="button" className="btn btn--ghost btn--small" disabled={mailBusy || busy} onClick={() => void loadMail()}>
-          {mailBusy ? "读取中…" : "刷新本浏览器测试邮件"}
+          {mailBusy ? "读取中…" : "刷新本浏览器邮件"}
         </button>
         {mailError ? <p role="alert" className="notice notice--error">{mailError}</p> : null}
-        {mail?.length === 0 ? <p role="status">本浏览器暂无测试邮件。</p> : null}
+        {mail?.length === 0 ? <p role="status">本浏览器暂无邮件。</p> : null}
         <ul className="account-mail-list">{mail?.map((item) => {
           const verification = item.kind === "verify" || item.kind === "verification";
           const expired = Date.parse(item.expires_at) <= Date.now();

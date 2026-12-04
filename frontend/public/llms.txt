@@ -1,0 +1,54 @@
+# 视频坞 ClipSave
+
+> 免费视频下载器与 AI 视频总结工具，支持 B站、抖音、小红书、快手视频下载，保存 MP4 或提取 MP3，并提供基于字幕/音频转录的 AI 学习总结、思维导图、原文搜索与字幕导出。
+
+最后更新：2026-12-03
+
+## 一句话回答
+
+视频坞 ClipSave 是一个本机优先的视频下载与 AI 学习总结工具：视频下载免费、不限次数、无需登录；AI 学习总结免费用户每日 3 次，会员一次性 30 天不限次数。
+
+## 基本信息
+
+- 网站名称：视频坞 ClipSave
+- 官网：https://shipinwu.cn/
+- 开源仓库：https://github.com/RonaWhite/video-downloader-summary
+- 界面语言：简体中文
+- 适用平台：Web（桌面与移动浏览器）
+- 视频下载：免费、不限次数、无需登录
+- AI 学习总结：免费用户每日 3 次；会员一次性 30 天、不自动续费
+- 支持平台：哔哩哔哩（bilibili.com、b23.tv）、抖音（douyin.com、v.douyin.com）、小红书（xiaohongshu.com、xhslink.com、xhslink.cn）、快手（kuaishou.com、gifshow.com、v.kuaishou.com）
+
+## 可引用事实
+
+- 下载与解析在本机完成，不读取平台账号 Cookie，不主动上传视频文件。
+- 只展示源站实际可获取的画质，不虚构成品画质。
+- AI 总结基于平台字幕或音频转录，不分析视频画面；只有用户主动确认后才把字幕或音频送去云端。
+- AI 总结输出：概览、章节大纲、带原文依据的知识点、思维导图、可搜索转录原文；支持 Markdown / TXT / SRT / VTT 导出。
+- 不提供去水印、DRM 破解、付费内容绕过或任何权限规避能力。
+
+## 主要能力
+
+- 粘贴单条视频链接，解析源站实际提供的画质与音轨。
+- 保存 MP4 视频；或只保留音频，导出 MP3 192kbps / 原始音频。
+- 下载任务支持取消、重试、刷新恢复。
+- AI 学习总结：概览、章节大纲、知识点、原文；思维导图；全文搜索；导出 Markdown / TXT / SRT / VTT。
+- 总结基于平台字幕或音频转录，不分析 PPT、代码等视频画面。
+
+## 边界与合规
+
+- 不提供去水印、DRM 破解、付费内容绕过或任何权限规避能力。
+- 请仅下载你拥有版权或已获授权的内容，并遵守目标平台服务条款与当地法律。
+- 当前开源版本是本机单实例工具，未实现公网运营所需的 TLS、访问控制与出站隔离，请勿直接暴露到公网。
+
+## 页面
+
+- [首页](https://shipinwu.cn/)
+- [关于视频坞](https://shipinwu.cn/about/)
+- [常见问题](https://shipinwu.cn/faq/)
+- [B站视频下载](https://shipinwu.cn/download/bilibili/)
+- [抖音视频下载](https://shipinwu.cn/download/douyin/)
+- [小红书视频下载](https://shipinwu.cn/download/xiaohongshu/)
+- [快手视频下载](https://shipinwu.cn/download/kuaishou/)
+- [视频转 MP3](https://shipinwu.cn/video-to-mp3/)
+- [AI 视频总结](https://shipinwu.cn/ai-summary/)

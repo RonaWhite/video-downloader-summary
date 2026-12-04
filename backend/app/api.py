@@ -258,9 +258,20 @@ def build_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def _guard(request: Request, call_next):  # noqa: ANN001, ANN201
         request.state.request_id = uuid.uuid4().hex[:12]
+        # Behind Cloudflare Tunnel every request appears to come from 127.0.0.1.
+        # Only honour the forwarded headers when the operator explicitly enabled it,
+        # otherwise a client could spoof its own address and dodge rate limits.
+        if settings.trust_proxy_headers:
+            forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+            client_ip = forwarded or request.headers.get("cf-connecting-ip", "").strip()
+            if client_ip:
+                request.scope["client"] = (client_ip, request.client.port if request.client else 0)
+            proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+            if proto in ("http", "https"):
+                request.scope["scheme"] = proto
         host = (request.headers.get("host") or "").lower()
         if host not in settings.allowed_hosts:
-            return _error(request, 403, "bad_host", "只允许通过本机地址访问该服务", False)
+            return _error(request, 403, "bad_host", "该访问地址不在允许的主机列表中", False)
         origin = request.headers.get("origin")
         if origin and origin not in settings.allowed_origins:
             return _error(request, 403, "bad_origin", "请求来源不受信任", False)

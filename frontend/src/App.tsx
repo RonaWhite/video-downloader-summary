@@ -747,6 +747,16 @@ export default function App() {
       ) : null}
 
       <footer className="footer">
+        <nav className="footer-links" aria-label="视频下载与总结教程">
+          <a href="/download/bilibili/">B站视频下载</a>
+          <a href="/download/douyin/">抖音视频下载</a>
+          <a href="/download/xiaohongshu/">小红书视频下载</a>
+          <a href="/download/kuaishou/">快手视频下载</a>
+          <a href="/video-to-mp3/">视频转 MP3</a>
+          <a href="/ai-summary/">AI 视频总结</a>
+          <a href="/about/">关于</a>
+          <a href="/faq/">常见问题</a>
+        </nav>
         <p>
           <strong>视频坞 ClipSave</strong> · 基于 yt-dlp 与 FFmpeg ·
           下载永久免费 · 请仅下载你拥有权利的内容

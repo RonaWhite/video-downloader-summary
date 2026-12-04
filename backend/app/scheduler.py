@@ -96,6 +96,12 @@ class Scheduler:
     # ---------------- 提交 ----------------
     def submit_analysis(self, session_id: str, raw_url: str) -> dict[str, Any]:
         normalized = engine.normalize_url(raw_url)
+        if self.store.count_active_analyses_for(session_id) >= self.settings.anonymous_analysis_limit:
+            raise SchedulerError(
+                "too_many_analyses",
+                f"同一个浏览器同时最多解析 {self.settings.anonymous_analysis_limit} 条链接，请等前面的完成后再试。",
+                429,
+            )
         if self.store.count_active_analyses() >= 5:
             raise SchedulerError("busy", "解析任务过多，请等待当前解析完成", 429)
         row = self.store.create_analysis(session_id, normalized.url, normalized.platform)
@@ -116,6 +122,12 @@ class Scheduler:
         option = next((item for item in options if item.get("id") == option_id), None)
         if not option:
             raise SchedulerError("invalid_option", "该下载选项不可用，请重新解析", 400)
+        if self.store.count_active_jobs_for(session_id) >= self.settings.anonymous_job_limit:
+            raise SchedulerError(
+                "too_many_jobs",
+                f"同一个浏览器同时最多 {self.settings.anonymous_job_limit} 个下载任务，请等前面的完成后再试。",
+                429,
+            )
         if self.store.count_active_jobs() >= self.settings.queue_limit:
             raise SchedulerError("busy", "队列已满，请稍后再试", 429)
         self._check_disk()
@@ -162,6 +174,12 @@ class Scheduler:
             raise SchedulerError("not_found", "任务不存在", 404)
         if job["status"] not in ("failed", "cancelled"):
             raise SchedulerError("invalid_state", "只有失败或已取消的任务可以重试", 409)
+        if self.store.count_active_jobs_for(session_id) >= self.settings.anonymous_job_limit:
+            raise SchedulerError(
+                "too_many_jobs",
+                f"同一个浏览器同时最多 {self.settings.anonymous_job_limit} 个下载任务，请等前面的完成后再试。",
+                429,
+            )
         if self.store.count_active_jobs() >= self.settings.queue_limit:
             raise SchedulerError("busy", "队列已满，请稍后再试", 429)
         self._check_disk()

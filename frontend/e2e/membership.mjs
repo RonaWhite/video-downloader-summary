@@ -27,8 +27,8 @@ try {
   await page.getByRole("button", { name: "注册账号", exact: true }).click();
   await page.getByRole("button", { name: "我的账号", exact: true }).waitFor({ timeout: 15000 });
   await page.getByRole("button", { name: "我的账号", exact: true }).click();
-  // 注册不会自动发信，先在本浏览器生成一封测试验证邮件。
-  await page.getByRole("button", { name: "生成测试验证邮件" }).click();
+  // 注册不会自动发信，先在本浏览器生成一封验证邮件。
+  await page.getByRole("button", { name: "生成验证邮件" }).click();
   await page.getByRole("button", { name: "验证此邮箱" }).first().click({ timeout: 30000 });
   await page.getByRole("button", { name: "验证邮箱", exact: true }).click();
   await page.waitForTimeout(600);
@@ -42,17 +42,17 @@ try {
   await dialog.waitFor({ state: "visible" });
   const text = await dialog.innerText();
   assert.match(text, /视频下载一直免费、不限次数/);
-  assert.match(text, /USD 5\.00/);
+  assert.match(text, /¥14\.99/);
   assert.match(text, /30 天内不限次数/);
   await page.screenshot({ path: `${SHOTS}/01-membership-dialog.png` });
 
   // 创建订单 → 模拟收银台
   await dialog.getByRole("button", { name: /开通 30 天/ }).click();
-  await page.getByRole("button", { name: "模拟支付成功" }).waitFor({ timeout: 15000 });
-  assert.match(await dialog.innerText(), /本地模拟收银台/);
+  await page.getByRole("button", { name: "完成演示支付" }).waitFor({ timeout: 15000 });
+  assert.match(await dialog.innerText(), /本地演示收银台/);
   await page.screenshot({ path: `${SHOTS}/02-mock-checkout.png` });
 
-  await page.getByRole("button", { name: "模拟支付成功" }).click();
+  await page.getByRole("button", { name: "完成演示支付" }).click();
   await page.waitForTimeout(1200);
   const after = await dialog.innerText();
   assert.match(after, /会员生效中/, `未显示会员生效：${after.slice(0, 200)}`);

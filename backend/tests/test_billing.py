@@ -48,10 +48,13 @@ def test_status_reports_plan_and_mock_mode(tmp_path: Path):
     _, client = make_app(tmp_path)
     body = client.get("/api/billing/status").json()
     assert body["mock"] is True
+    assert body["provider"] == "mock"
     assert body["member"] is False
     assert body["plans"][0]["id"] == "pro-30d"
     assert body["plans"][0]["days"] == 30
-    assert body["plans"][0]["amount"] == 500  # 服务端定价，忽略前端传值
+    assert body["plans"][0]["amount"] == 1499  # 服务端定价，忽略前端传值
+    assert body["plans"][0]["currency"] == "cny"
+    assert body["plans"][0]["price_label"] == "¥14.99"
 
 
 def stamp(value: str) -> float:
@@ -223,3 +226,74 @@ def test_amount_bounds_are_enforced(tmp_path: Path):
     _, client = make_app(tmp_path, billing_price_30d=1)  # 低于 Stripe 最小值
     plan = client.get("/api/billing/status").json()["plans"][0]
     assert plan["amount"] == billing_module.MIN_AMOUNT
+
+
+AFDIAN = dict(afdian_user_id="u1", afdian_api_token="t1", afdian_plan_id="a" * 32)
+
+
+def test_afdian_provider_takes_priority(tmp_path: Path):
+    app, client = make_app(tmp_path, **AFDIAN)
+    body = client.get("/api/billing/status").json()
+    assert body["provider"] == "afdian"
+    assert body["mock"] is False
+    # 有爱发电配置时，本地演示按钮必须不可用。
+    assert app.state.billing.mock is False
+
+
+def test_afdian_checkout_links_site_order_id(tmp_path: Path):
+    _, client = make_app(tmp_path, **AFDIAN)
+    sign_up(client)
+    order = client.post("/api/billing/checkout", json={}).json()
+    assert order["mode"] == "afdian"
+    url = order["checkout_url"]
+    assert url.startswith("https://afdian.com/order/create?")
+    assert f"custom_order_id={order['order_id']}" in url
+    assert f"plan_id={'a' * 32}" in url
+    assert "product_type=0" in url
+
+
+def test_afdian_confirm_grants_membership_when_paid(tmp_path: Path):
+    app, client = make_app(tmp_path, **AFDIAN)
+    sign_up(client)
+    order = client.post("/api/billing/checkout", json={}).json()
+    order_id = order["order_id"]
+    billing = app.state.billing
+
+    def fake(endpoint: str, query: dict, timeout: float = 12.0) -> dict:
+        assert endpoint == "query-order" and query == {"page": 1}
+        return {
+            "ec": 200, "em": "ok",
+            "data": {"total_page": 1, "list": [
+                {"custom_order_id": "someone-else", "status": 2, "out_trade_no": "1"},
+                {"custom_order_id": order_id, "status": 2, "out_trade_no": "20260101000000000001"},
+            ]},
+        }
+
+    billing._afdian_call = fake  # type: ignore[method-assign]
+    paid = client.post(f"/api/billing/orders/{order_id}/confirm-afdian").json()
+    assert paid["status"] == "paid" and paid["member"] is True
+    assert stamp(paid["expires_at"]) > time.time() + 29 * 86400
+
+    # 再次确认不会重复加时长。
+    again = client.post(f"/api/billing/orders/{order_id}/confirm-afdian").json()
+    assert again["expires_at"] == paid["expires_at"]
+
+
+def test_afdian_confirm_stays_pending_before_payment(tmp_path: Path):
+    app, client = make_app(tmp_path, **AFDIAN)
+    sign_up(client)
+    order = client.post("/api/billing/checkout", json={}).json()
+
+    app.state.billing._afdian_call = lambda *a, **k: {  # type: ignore[method-assign]
+        "ec": 200, "em": "ok", "data": {"total_page": 2, "list": []},
+    }
+    result = client.post(f"/api/billing/orders/{order['order_id']}/confirm-afdian").json()
+    assert result["status"] == "pending" and result["member"] is False
+    assert client.get("/api/billing/status").json()["member"] is False
+
+
+def test_afdian_does_not_allow_mock_pay(tmp_path: Path):
+    app, client = make_app(tmp_path, **AFDIAN)
+    sign_up(client)
+    order = client.post("/api/billing/checkout", json={}).json()
+    assert client.post(f"/api/billing/orders/{order['order_id']}/mock-pay").status_code == 403

@@ -43,6 +43,26 @@ def _env_float(name: str, default: float) -> float:
         return default
 
 
+def _env_hosts(name: str) -> tuple[str, ...]:
+    """Comma-separated public hostnames, tolerant of pasted URLs.
+
+    `https://shipinwu.cn/` -> `shipinwu.cn`. Order is preserved and duplicates
+    are dropped so the allowlist stays a stable, comparable set.
+    """
+    seen: dict[str, None] = {}
+    for item in (os.environ.get(name) or "").split(","):
+        value = item.strip().lower()
+        if not value:
+            continue
+        for prefix in ("https://", "http://"):
+            if value.startswith(prefix):
+                value = value[len(prefix):]
+        value = value.split("/")[0].strip()
+        if value:
+            seen.setdefault(value, None)
+    return tuple(seen)
+
+
 @dataclass(frozen=True)
 class Settings:
     host: str = "127.0.0.1"
@@ -69,19 +89,38 @@ class Settings:
     alignment_models: str = "E:/Codex产物/模型缓存/视频总结对齐"
     # Explicit local-development mode, never enabled on a public bind.
     auth_development_mode: bool = True
+    # Public hostnames allowed by the Host guard (Cloudflare Tunnel / VPS).
+    public_hosts: tuple[str, ...] = ()
+    # Only trust X-Forwarded-For when the request really came from this proxy.
+    trust_proxy_headers: bool = False
+    # Free-tier abuse guards: concurrent jobs per anonymous browser.
+    anonymous_job_limit: int = 2
+    anonymous_analysis_limit: int = 4
     # 会员（Stripe）。密钥只从环境变量读，永不返回前端。
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""
-    billing_price_30d: int = 500  # 美分，默认 5.00
-    billing_currency: str = "usd"
+    billing_price_30d: int = 1499  # 货币最小单位（分），默认 14.99
+    billing_currency: str = "cny"
     billing_base: str = ""
+    # 爱发电（国内收款）。三项都配置齐才启用，否则回落到 Stripe/本地演示。
+    afdian_user_id: str = ""
+    afdian_api_token: str = ""
+    afdian_plan_id: str = ""
 
     def validate_auth(self) -> None:
+        from urllib.parse import urlsplit
+
+        from .auth import loopback
+
         if self.auth_development_mode:
-            from .auth import loopback
-            from urllib.parse import urlsplit
             if not loopback(self.host) or any(not loopback(urlsplit(origin).hostname or "") for origin in self.extra_origins):
                 raise ValueError("开发账号模式仅允许 loopback host/origins；公网绑定必须设置 CLIPSAVE_AUTH_DEVELOPMENT_MODE=0")
+            return
+        # Production account mode always needs the public hostnames: even when the
+        # bind address is loopback, a Tunnel/proxy forwards the public Host header
+        # and the guard would otherwise 403 every request.
+        if not self.public_hosts:
+            raise ValueError("公网账号模式必须配置 CLIPSAVE_PUBLIC_HOSTS（例如 shipinwu.cn,www.shipinwu.cn）")
 
     @classmethod
     def load(cls) -> "Settings":
@@ -115,11 +154,18 @@ class Settings:
             alignment_python=os.environ.get("CLIPSAVE_ALIGNMENT_PYTHON", cls.alignment_python),
             alignment_models=os.environ.get("CLIPSAVE_ALIGNMENT_MODELS", cls.alignment_models),
             auth_development_mode=os.environ.get("CLIPSAVE_AUTH_DEVELOPMENT_MODE", "1") == "1",
+            public_hosts=_env_hosts("CLIPSAVE_PUBLIC_HOSTS"),
+            trust_proxy_headers=os.environ.get("CLIPSAVE_TRUST_PROXY_HEADERS", "0") == "1",
+            anonymous_job_limit=max(1, _env_int("CLIPSAVE_ANONYMOUS_JOB_LIMIT", 2)),
+            anonymous_analysis_limit=max(1, _env_int("CLIPSAVE_ANONYMOUS_ANALYSIS_LIMIT", 4)),
             stripe_secret_key=(os.environ.get("STRIPE_SECRET_KEY") or "").strip(),
             stripe_webhook_secret=(os.environ.get("STRIPE_WEBHOOK_SECRET") or "").strip(),
-            billing_price_30d=_env_int("CLIPSAVE_BILLING_PRICE_30D", 500),
-            billing_currency=(os.environ.get("CLIPSAVE_BILLING_CURRENCY") or "usd").strip().lower(),
+            billing_price_30d=_env_int("CLIPSAVE_BILLING_PRICE_30D", 1499),
+            billing_currency=(os.environ.get("CLIPSAVE_BILLING_CURRENCY") or "cny").strip().lower(),
             billing_base=(os.environ.get("CLIPSAVE_BILLING_BASE") or "").strip(),
+            afdian_user_id=(os.environ.get("AFDIAN_USER_ID") or "").strip(),
+            afdian_api_token=(os.environ.get("AFDIAN_API_TOKEN") or "").strip(),
+            afdian_plan_id=(os.environ.get("AFDIAN_PLAN_ID") or "").strip(),
         )
 
     # ---- 派生路径 ----
@@ -148,11 +194,18 @@ class Settings:
         hosts = {f"{self.host}:{self.port}"}
         if self.host in ("127.0.0.1", "0.0.0.0", "::1"):
             hosts.update({f"127.0.0.1:{self.port}", f"localhost:{self.port}"})
+        # A public host arrives on the standard port (80/443) and the proxy keeps
+        # the original Host header, so no port suffix is appended for these.
+        hosts.update(self.public_hosts)
         return hosts
 
     @property
     def allowed_origins(self) -> set[str]:
-        origins = {f"http://{host}" for host in self.allowed_hosts}
+        # Public hosts are HTTPS-only; keep plain http for the local addresses.
+        origins = {f"http://{host}" for host in self.allowed_hosts if host not in self.public_hosts}
+        # Browsers send `Origin: https://<host>` for the TLS site; without this the
+        # POST guard rejects every write from the public address.
+        origins.update(f"https://{host}" for host in self.public_hosts)
         origins.update(
             {
                 "http://127.0.0.1:5173",
