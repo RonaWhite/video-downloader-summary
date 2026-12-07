@@ -287,6 +287,20 @@ a {
   color: var(--accent);
 }
 
+/* A secondary tab that leaves the single-page app for a static guide page. */
+.topnav__guide {
+  position: relative;
+  color: var(--muted-2);
+  font-weight: 500;
+}
+
+.topnav__guide::after {
+  content: "↗";
+  font-size: 11px;
+  margin-left: 4px;
+  vertical-align: 1px;
+}
+
 /* ---------- 服务未连接提示 ---------- */
 
 .shell__notice {
@@ -409,6 +423,32 @@ a {
   border-radius: 999px;
   background: var(--primary);
   opacity: 0.65;
+}
+
+.hero-proof {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hero-proof li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.hero-proof strong {
+  color: var(--primary-strong);
+  font-weight: 700;
 }
 
 /* ---------- 工作台 ---------- */
@@ -2601,35 +2641,6 @@ a {
 .shell--download .job__actions {
   margin-top: 10px;
 }
-.job-more summary {
-  list-style: none;
-  cursor: pointer;
-}
-.job-more summary::-webkit-details-marker {
-  display: none;
-}
-.job-more {
-  position: relative;
-}
-.job-more__content {
-  margin-top: 8px;
-  padding: 16px;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  width: min(380px, 100%);
-}
-.job-file-detail {
-  font-size: 14px;
-  color: var(--ink-soft);
-  overflow-wrap: anywhere;
-  margin-bottom: 12px;
-}
-.job-file-detail > span {
-  display: block;
-  color: var(--muted);
-  margin-bottom: 4px;
-}
 .jobs-pagination {
   display: flex;
   gap: 12px;
@@ -2746,15 +2757,6 @@ a {
   .workbench--library .job > .progress,
   .workbench--library .job > p {
     grid-column: 1/-1;
-  }
-  .workbench--library .job-more__content {
-    position: absolute;
-    right: 0;
-    bottom: calc(100% + 8px);
-    width: 340px;
-    z-index: 10;
-    box-shadow: var(--shadow);
-    margin: 0;
   }
 }
 .shell--download .jobs__tag {
@@ -2980,7 +2982,6 @@ a {
   .media-actions .btn,
   .media-player summary,
   .note-details summary,
-  .job-more summary,
   .learning-stage .note-tabs button {
     min-height: 44px;
   }

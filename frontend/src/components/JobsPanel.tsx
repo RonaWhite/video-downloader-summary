@@ -215,27 +215,20 @@ function JobRow({
         ) : null}
 
         {removable ? (
-          <details className="job-more">
-            <summary className="btn btn--small btn--quiet">更多</summary>
-            <div className="job-more__content">
-              {job.artifact && (
-                <p className="job-file-detail">
-                  <span>文件名</span>
-                  {job.artifact.filename}
-                </p>
-              )}
-              <button
-                type="button"
-                className={`btn btn--small ${confirming ? "btn--danger-solid" : "btn--quiet"}`}
-                onClick={onDelete}
-                disabled={busy}
-                title="删除任务记录与已生成的文件"
-              >
-                <TrashIcon width={14} height={14} />
-                {confirming ? "确认删除" : "删除记录"}
-              </button>
-            </div>
-          </details>
+          <button
+            type="button"
+            className={`btn btn--small ${confirming ? "btn--danger-solid" : "btn--quiet"}`}
+            onClick={onDelete}
+            disabled={busy}
+            title={
+              confirming
+                ? "再次点击将同时删除任务记录与本地文件"
+                : "删除任务记录与已生成的文件"
+            }
+          >
+            <TrashIcon width={14} height={14} />
+            {confirming ? "确认删除" : "删除记录"}
+          </button>
         ) : null}
 
         {busy ? <span className="job__busy">处理中…</span> : null}
@@ -275,12 +268,14 @@ export function JobsPanel({
         return;
       }
       const roomy = node.clientWidth >= 900;
+      // Always keep at least three cards per page. The list scrolls inside the
+      // panel anyway, and a one-card page reads like a bug rather than paging.
       setPageSize(
         Math.max(
-          1,
+          3,
           Math.min(
-            5,
-              Math.floor((node.clientHeight - 24) / (roomy ? 116 : 190)),
+            6,
+            Math.floor((node.clientHeight - 24) / (roomy ? 116 : 190)),
           ),
         ),
       );

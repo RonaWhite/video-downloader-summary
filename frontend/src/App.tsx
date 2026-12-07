@@ -439,6 +439,16 @@ export default function App() {
           <a href="#learn" aria-current={view === "learn" ? "page" : undefined}>
             学习笔记
           </a>
+          {/* Leaves the single-page app for the static guide; a new tab keeps
+              the current analysis and download queue untouched. */}
+          <a
+            className="topnav__guide"
+            href="/ai-summary/"
+            target="_blank"
+            rel="noopener"
+          >
+            总结介绍
+          </a>
         </nav>
         <div className="masthead__right">
           <MembershipPanel />
@@ -487,7 +497,7 @@ export default function App() {
               className={`hero ${parserOpen ? "is-expanded" : "is-collapsed"}`}
               aria-label="解析视频链接"
             >
-              <div className="hero__copy" hidden={!parserOpen || historyOnly}>
+              <div className="hero__copy" hidden={!parserOpen}>
                 <h1 id="hero-title">
                   喜欢的视频，<span className="mark">一键存到本地。</span>
                 </h1>
@@ -617,6 +627,25 @@ export default function App() {
                     {platform.label}
                   </li>
                 ))}
+              </ul>
+
+              <ul
+                className="hero-proof"
+                hidden={!parserOpen}
+                aria-label="免费额度与会员权益"
+              >
+                <li>
+                  <strong>下载免费</strong>
+                  不限次数、不用登录
+                </li>
+                <li>
+                  <strong>每日 3 次</strong>
+                  AI 学习总结
+                </li>
+                <li>
+                  <strong>¥14.99 / 30 天</strong>
+                  会员总结不限次
+                </li>
               </ul>
             </section>
 

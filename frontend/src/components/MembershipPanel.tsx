@@ -56,6 +56,7 @@ export function MembershipPanel() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [mockOrder, setMockOrder] = useState<string | null>(null);
   const [afdianOrder, setAfdianOrder] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -125,7 +126,7 @@ export function MembershipPanel() {
   async function checkAfdian(orderId: string, quiet = false) {
     if (pending.current) return;
     pending.current = true;
-    setBusy(true);
+    setChecking(true);
     if (!quiet) setError("");
     try {
       const result = await confirmAfdianOrder(orderId);
@@ -138,20 +139,29 @@ export function MembershipPanel() {
             : "支付成功，会员已开通。",
         );
         await refresh();
-      } else {
+      } else if (!quiet) {
         setMessage(
           "还没查到这笔订单的付款记录。爱发电到账可能有延迟，付完等一两分钟再点「我已支付，刷新状态」。",
         );
       }
     } catch (e) {
-      setError(payError(e));
+      // 这个订单号在服务端根本不存在（换过数据目录、清过库），本地记录就是
+      // 垃圾数据：直接丢掉，别让「我已支付」按钮一直挂在面板里。
+      if (/订单不存在/.test(describe(e))) {
+        forgetAfdianOrder();
+        setAfdianOrder(null);
+      }
+      if (!quiet) setError(payError(e));
     } finally {
       pending.current = false;
-      setBusy(false);
+      setChecking(false);
     }
   }
 
-  // 爱发电跳回来是整页加载，内存状态全丢；靠本地记录找回订单再查一次。
+  // 爱发电跳回来是整页加载，内存状态全丢；靠本地记录找回订单再静默查一次。
+  // 关键：只有查到「已付款」才主动弹窗。没付款的单子只在本地留个记录，
+  // 用户自己点开「开通会员」时才会看到「我已支付，刷新状态」，避免每次刷新
+  // 都被一个没付款的旧订单挡住视线。
   // 注意：不能复用 returned ref——Stripe 回跳的 effect 已经无条件把它置 true 了。
   useEffect(() => {
     if (restored.current) return;
@@ -159,9 +169,27 @@ export function MembershipPanel() {
     const orderId = pendingAfdianOrder();
     if (!orderId) return;
     setAfdianOrder(orderId);
-    setOpen(true);
-    void checkAfdian(orderId, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    void confirmAfdianOrder(orderId)
+      .then(async (result) => {
+        if (result.status !== "paid") return;
+        forgetAfdianOrder();
+        setAfdianOrder(null);
+        setMessage(
+          result.expires_at
+            ? `支付成功，会员已开通至 ${until(result.expires_at)}。`
+            : "支付成功，会员已开通。",
+        );
+        setOpen(true);
+        await refresh();
+      })
+      .catch((e) => {
+        // 服务端已经没有这笔单（换过数据目录、清过库），本地记录作废。
+        if (/订单不存在/.test(describe(e))) {
+          forgetAfdianOrder();
+          setAfdianOrder(null);
+        }
+        /* 其余网络或配置问题静默失败，用户可手动打开面板重试。 */
+      });
   }, []);
 
   async function buy(planId: string) {
@@ -324,10 +352,10 @@ export function MembershipPanel() {
           <button
             type="button"
             className="btn btn--primary"
-            disabled={busy}
+            disabled={checking}
             onClick={() => void checkAfdian(afdianOrder)}
           >
-            {busy ? "正在查询付款记录…" : "我已支付，刷新状态"}
+            {checking ? "正在查询付款记录…" : "我已支付，刷新状态"}
           </button>
         ) : null}
 
