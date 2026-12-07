@@ -1,5 +1,5 @@
 # 视频坞 ClipSave — robots.txt
-# 站点：https://shipinwu.cn/
+# 站点：https://shipinwu.top/
 # 说明：允许搜索引擎与 AI 搜索/对话引擎抓取公开页面；API、接口文档不参与收录。
 
 # 常规搜索引擎
@@ -29,4 +29,4 @@ Disallow: /redoc
 Disallow: /openapi.json
 
 # 图片/视频预览由搜索引擎自行决定，不额外限制。
-Sitemap: https://shipinwu.cn/sitemap.xml
+Sitemap: https://shipinwu.top/sitemap.xml

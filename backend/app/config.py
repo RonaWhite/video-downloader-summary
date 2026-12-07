@@ -46,7 +46,7 @@ def _env_float(name: str, default: float) -> float:
 def _env_hosts(name: str) -> tuple[str, ...]:
     """Comma-separated public hostnames, tolerant of pasted URLs.
 
-    `https://shipinwu.cn/` -> `shipinwu.cn`. Order is preserved and duplicates
+    `https://shipinwu.top/` -> `shipinwu.top`. Order is preserved and duplicates
     are dropped so the allowlist stays a stable, comparable set.
     """
     seen: dict[str, None] = {}
@@ -85,6 +85,11 @@ class Settings:
     summary_notes_concurrency: int = 3
     # 免费用户每天可生成的学习总结次数；0 表示不限次。
     summary_free_daily: int = 3
+    # 全站每天（本地日期）最多花在 DeepSeek 上的钱，跨身份、跨任务累计；
+    # 0 表示不做全站封顶。这是给「公开试用」兜底的最后一道闸。
+    summary_daily_budget: float = 3.0
+    # 公网试用时要求登录后才允许生成学习总结；本机开发保持 False。
+    summary_requires_login: bool = False
     alignment_python: str = "E:/Codex产物/视频下载与总结器/alignment-env/Scripts/python.exe"
     alignment_models: str = "E:/Codex产物/模型缓存/视频总结对齐"
     # Explicit local-development mode, never enabled on a public bind.
@@ -120,7 +125,7 @@ class Settings:
         # bind address is loopback, a Tunnel/proxy forwards the public Host header
         # and the guard would otherwise 403 every request.
         if not self.public_hosts:
-            raise ValueError("公网账号模式必须配置 CLIPSAVE_PUBLIC_HOSTS（例如 shipinwu.cn,www.shipinwu.cn）")
+            raise ValueError("公网账号模式必须配置 CLIPSAVE_PUBLIC_HOSTS（例如 shipinwu.top,www.shipinwu.top）")
 
     @classmethod
     def load(cls) -> "Settings":
@@ -151,6 +156,8 @@ class Settings:
             summary_asr_concurrency=max(1, _env_int("CLIPSAVE_SUMMARY_ASR_CONCURRENCY", 4)),
             summary_notes_concurrency=max(1, _env_int("CLIPSAVE_SUMMARY_NOTES_CONCURRENCY", 3)),
             summary_free_daily=max(0, _env_int("CLIPSAVE_SUMMARY_FREE_DAILY", 3)),
+            summary_daily_budget=max(0.0, _env_float("CLIPSAVE_SUMMARY_DAILY_BUDGET", 3.0)),
+            summary_requires_login=os.environ.get("CLIPSAVE_SUMMARY_REQUIRES_LOGIN", "0") == "1",
             alignment_python=os.environ.get("CLIPSAVE_ALIGNMENT_PYTHON", cls.alignment_python),
             alignment_models=os.environ.get("CLIPSAVE_ALIGNMENT_MODELS", cls.alignment_models),
             auth_development_mode=os.environ.get("CLIPSAVE_AUTH_DEVELOPMENT_MODE", "1") == "1",

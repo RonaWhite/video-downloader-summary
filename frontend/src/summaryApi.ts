@@ -102,6 +102,10 @@ export interface AIStatus {
   detail: string;
   budget_yuan: number;
   quota?: Quota;
+  /** 公网试用期：总结功能要求先登录。 */
+  requires_login?: boolean;
+  /** 当前浏览器是否已登录账号。 */
+  signed_in?: boolean;
 }
 export interface Preview {
   transcript_source?: TranscriptSource;

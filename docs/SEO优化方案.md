@@ -2,7 +2,7 @@
 
 > 版本：2026-12-03  
 > 范围：站内 SEO（TDK / Open Graph / JSON-LD / robots / sitemap / 分享图）、8 个静态长尾/事实页、GitHub 仓库推广、部署与域名规划。  
-> 域名假设：`https://shipinwu.cn`（暂定，注册与备案前不可提交搜索引擎；换域名时按本文第 6 节全局替换）。
+> 域名假设：`https://shipinwu.top`（暂定，注册与备案前不可提交搜索引擎；换域名时按本文第 6 节全局替换）。
 
 ## 1. 目标、边界与前置条件
 
@@ -82,11 +82,11 @@
 
 - charset、viewport、color-scheme、theme-color、format-detection、applicable-device。
 - title、description、keywords、robots、googlebot。
-- canonical `https://shipinwu.cn/`、`hreflang="zh-Hans"`。
+- canonical `https://shipinwu.top/`、`hreflang="zh-Hans"`。
 - Open Graph：type、site_name、locale、title、description、url、image、image:type、width 1200、height 630、alt。
 - Twitter Card：summary_large_image、title、description、image、image:alt。
 - favicon（内联 SVG）、apple-touch-icon。
-- JSON-LD：`Organization`、`WebSite`、`WebPage`、`SoftwareApplication`，统一 `@id` 基于 `https://shipinwu.cn/`。
+- JSON-LD：`Organization`、`WebSite`、`WebPage`、`SoftwareApplication`，统一 `@id` 基于 `https://shipinwu.top/`。
 - `<noscript>`：H1、产品介绍、功能列表、5 条 FAQ、8 个长尾/事实页链接。
 - 保留 `#root` 与 `/src/main.tsx`，不改 React 启动逻辑。
 
@@ -154,11 +154,11 @@ Vite dev server 对 `public/` 的目录索引行为与生产 `StaticFiles(html=T
 
 ## 6. 域名上线替换清单
 
-当前所有绝对 URL 使用 `https://shipinwu.cn`。域名确定后，按下面顺序一次性替换，避免 canonical / OG / sitemap 不一致。
+当前所有绝对 URL 使用 `https://shipinwu.top`。域名确定后，按下面顺序一次性替换，避免 canonical / OG / sitemap 不一致。
 
 ### 6.1 先定规范主机
 
-- 二选一：`https://shipinwu.cn`（apex）或 `https://www.shipinwu.cn`（www）。
+- 二选一：`https://shipinwu.top`（apex）或 `https://www.shipinwu.top`（www）。
 - 另一个主机 301 到规范主机；不要两个都返回 200。
 - 全站 canonical、OG、JSON-LD、sitemap、robots 只使用规范主机。
 
@@ -180,7 +180,7 @@ rg -l "shipinwu\.cn" frontend docs README.md
 
 ### 6.3 服务端配置
 
-- `CLIPSAVE_EXTRA_ORIGINS`：加入正式站点 Origin（如 `https://shipinwu.cn`），否则跨域校验可能拒绝。
+- `CLIPSAVE_EXTRA_ORIGINS`：加入正式站点 Origin（如 `https://shipinwu.top`），否则跨域校验可能拒绝。
 - `CLIPSAVE_BILLING_BASE`：设为正式站点地址，保证 Stripe 回跳正确。
 - 反向代理：只暴露 443，FastAPI 监听 127.0.0.1 或内网；配置 HSTS、gzip/brotli、静态资源缓存。
 - 确认 `/api/`、`/docs`、`/redoc`、`/openapi.json` 不需要对公网开放；`robots.txt` 已屏蔽，但生产环境仍建议在网关层限制。
@@ -206,7 +206,7 @@ rg -l "shipinwu\.cn" frontend docs README.md
 
 1. 从 Google Search Console 导入站点，或手动验证。
 2. 提交 sitemap；开启 IndexNow（可选，需在站点根目录放 key 文件）。
-3. 检查 `site:shipinwu.cn` 与「URL 检查」。
+3. 检查 `site:shipinwu.top` 与「URL 检查」。
 
 ### 7.3 百度搜索资源平台
 

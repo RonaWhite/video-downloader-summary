@@ -149,12 +149,25 @@ class SummaryStore(Store):
             "FROM summary_requests WHERE summary_id=?", (sid,)).fetchone()
         return dict(row)
 
-    def reserve(self, sid: str, aid: str, kind: str, cost: float, budget: float, seconds: float = 0) -> str | None:
+    def spent_since(self, since: float) -> float:
+        """本机（全站、跨身份、跨任务）在 since 之后预留的 DeepSeek 花费合计。"""
+        row = self._conn().execute(
+            "SELECT COALESCE(SUM(reserved_cost),0) FROM summary_requests WHERE created_at>=?", (since,)).fetchone()
+        return float(row[0] or 0)
+
+    def reserve(self, sid: str, aid: str, kind: str, cost: float, budget: float, seconds: float = 0,
+                daily_budget: float = 0.0, day_start: float = 0.0) -> str | None:
         conn = self._conn()
         conn.execute("BEGIN IMMEDIATE")
         try:
             spent = conn.execute("SELECT COALESCE(SUM(reserved_cost),0) FROM summary_requests WHERE summary_id=?", (sid,)).fetchone()[0]
             rid = new_id("req") if spent + cost <= budget else None
+            if rid and daily_budget > 0:
+                used = conn.execute(
+                    "SELECT COALESCE(SUM(reserved_cost),0) FROM summary_requests WHERE created_at>=?",
+                    (day_start,)).fetchone()[0]
+                if float(used or 0) + cost > daily_budget:
+                    rid = None
             if rid:
                 conn.execute("INSERT INTO summary_requests(id,summary_id,attempt_id,kind,status,reserved_cost,audio_seconds,created_at) VALUES(?,?,?,?,'unknown',?,?,?)",
                              (rid, sid, aid, kind, cost, seconds, time.time()))

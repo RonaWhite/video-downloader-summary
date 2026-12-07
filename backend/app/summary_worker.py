@@ -66,7 +66,8 @@ def run(req: dict) -> None:
     sid = row["id"]
     root = Path(req["work"])
     cancel = root / "cancel"
-    ai = DeepSeek(store, row, req["budget"], cancel)
+    ai = DeepSeek(store, row, req["budget"], cancel,
+                  daily_budget=req.get("daily_budget", 0.0), day_start=req.get("day_start", 0.0))
     duration = row["duration"]
     windows = max(1, __import__("math").ceil(duration / WINDOW_SECONDS))
     store.update(sid, "preparing", {"completed": 0, "total": windows})

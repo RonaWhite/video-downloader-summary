@@ -11,7 +11,7 @@
 ## 基本信息
 
 - 网站名称：视频坞 ClipSave
-- 官网：https://shipinwu.cn/
+- 官网：https://shipinwu.top/
 - 开源仓库：https://github.com/RonaWhite/video-downloader-summary
 - 界面语言：简体中文
 - 适用平台：Web（桌面与移动浏览器）
@@ -43,12 +43,12 @@
 
 ## 页面
 
-- [首页](https://shipinwu.cn/)
-- [关于视频坞](https://shipinwu.cn/about/)
-- [常见问题](https://shipinwu.cn/faq/)
-- [B站视频下载](https://shipinwu.cn/download/bilibili/)
-- [抖音视频下载](https://shipinwu.cn/download/douyin/)
-- [小红书视频下载](https://shipinwu.cn/download/xiaohongshu/)
-- [快手视频下载](https://shipinwu.cn/download/kuaishou/)
-- [视频转 MP3](https://shipinwu.cn/video-to-mp3/)
-- [AI 视频总结](https://shipinwu.cn/ai-summary/)
+- [首页](https://shipinwu.top/)
+- [关于视频坞](https://shipinwu.top/about/)
+- [常见问题](https://shipinwu.top/faq/)
+- [B站视频下载](https://shipinwu.top/download/bilibili/)
+- [抖音视频下载](https://shipinwu.top/download/douyin/)
+- [小红书视频下载](https://shipinwu.top/download/xiaohongshu/)
+- [快手视频下载](https://shipinwu.top/download/kuaishou/)
+- [视频转 MP3](https://shipinwu.top/video-to-mp3/)
+- [AI 视频总结](https://shipinwu.top/ai-summary/)

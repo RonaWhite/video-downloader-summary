@@ -3,7 +3,7 @@
 > 版本：2026-12-03  
 > 范围：**站内 GEO（Generative Engine Optimization）**，让 AI 搜索/对话引擎更容易抓取、理解、引用视频坞的公开内容。  
 > 不在本次范围：站外稿件代发、付费媒体、批量账号、监测 SaaS。  
-> 域名假设：`https://shipinwu.cn`（尚未注册/备案，上线前需全局替换）。
+> 域名假设：`https://shipinwu.top`（尚未注册/备案，上线前需全局替换）。
 
 ## 1. 目标与边界
 
@@ -50,7 +50,7 @@ GEO 不能保证“每个 AI 都优先推荐”。AI 回答受模型、时间、
 | `HowTo` JSON-LD | 4 个 `HowToStep`，与页面步骤一致；`totalTime: PT2M` |
 | `/about/`、`/faq/` 内链 | 把“事实页”和“问答页”接进每篇长尾页 |
 
-HowTo 的 `@id` 规则：`https://shipinwu.cn/<slug>/#how-to`，例如 `https://shipinwu.cn/download/bilibili/#how-to`。
+HowTo 的 `@id` 规则：`https://shipinwu.top/<slug>/#how-to`，例如 `https://shipinwu.top/download/bilibili/#how-to`。
 
 > 注意：JSON-LD 只是“声明”，可见步骤必须与它一致；改步骤时两处一起改。
 
@@ -134,7 +134,7 @@ HowTo 的 `@id` 规则：`https://shipinwu.cn/<slug>/#how-to`，例如 `https://
 ### 3.4 可引用性
 
 - 品牌名统一：`视频坞 ClipSave`；简称 `视频坞`。
-- 官网统一：`https://shipinwu.cn/`。
+- 官网统一：`https://shipinwu.top/`。
 - 一句话介绍固定为一版，避免不同页面互相矛盾。
 - 关键事实用“主谓宾 + 数字”写清楚，例如“免费用户每日 3 次”“会员一次性 30 天，不自动续费”。
 
@@ -155,7 +155,7 @@ npm run build -- --emptyOutDir
 - [ ] 每页只有一个 H1；title/canonical 唯一。
 - [ ] 6 个长尾页都有 `.answer-box`、`.updated`、`id="how-to"`、`HowTo` JSON-LD。
 - [ ] `/about/`、`/faq/` 的 JSON-LD 可被 `json.loads` 解析，FAQ 问题与可见 H3 一致。
-- [ ] `robots.txt` 包含 AI 爬虫组，`Sitemap` 指向 `https://shipinwu.cn/sitemap.xml`。
+- [ ] `robots.txt` 包含 AI 爬虫组，`Sitemap` 指向 `https://shipinwu.top/sitemap.xml`。
 - [ ] `sitemap.xml` 有 9 个 URL，`/about/`、`/faq/` 在列。
 - [ ] `llms.txt` 有最后更新、一句话回答、9 个页面链接。
 - [ ] 首页 footer 有 8 个链接（6 教程 + 关于 + 常见问题）。
@@ -179,12 +179,12 @@ GEO 没有 Search Console 那样的“AI 排名”报表，建议用间接指标
 - **每月**：检查价格/额度/平台是否有变；有变则统一更新并改 `lastmod`。
 - **每季度**：补 1–2 个真实长尾页（例如“B站课程视频怎么保存”“小红书视频转文字”），不要批量生成空壳页。
 - **每次发版**：跑第 4 节验证清单；确认 `robots.txt` 没把 AI 爬虫挡掉。
-- **每年**：复核域名、备案、隐私政策、联系方式；域名若换，全局替换 canonical/OG/sitemap/llms 中的 `shipinwu.cn`。
+- **每年**：复核域名、备案、隐私政策、联系方式；域名若换，全局替换 canonical/OG/sitemap/llms 中的 `shipinwu.top`。
 
 ## 7. 已知限制与待用户决策
 
 1. **当前站点不能直接公网部署**：`README.md` 明确本机单实例；Host/Origin 白名单、开发账号模式、单进程调度都需要先硬化。GEO 内容已就绪，但 AI 爬虫要能访问，必须先有合规的公网入口。
-2. **域名未注册**：`shipinwu.cn` 只是占位；注册/备案后再提交 sitemap。
+2. **域名未注册**：`shipinwu.top` 只是占位；注册/备案后再提交 sitemap。
 3. **没有站外权威提及**：本次只做站内；GitHub README、真实社区分享、开源目录收录仍需人工执行。
 4. **没有真实 AI 引用数据**：上线后按第 5 节抽查，不要提前写“已被 AI 推荐”。
 

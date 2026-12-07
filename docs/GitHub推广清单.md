@@ -84,7 +84,7 @@ README 是脸面，但准确比华丽重要。把「本机工具」和「未来�
 ## 4. GitHub 站内 SEO
 
 - **仓库名**：`video-downloader-summary` 已包含核心词，暂不改名；改名会破坏外链，GitHub 重定向也不保证永久。
-- **About**：Description + Topics + Website（域名上线后再填 `https://shipinwu.cn`）。
+- **About**：Description + Topics + Website（域名上线后再填 `https://shipinwu.top`）。
 - **README 标题层级**：H1 只一个；H2 用「视频下载」「AI 学习总结」「平台支持」「快速开始」等含关键词的短语。
 - **图片 alt**：`![视频坞下载工作台](...)`，不要写 `![screenshot](...)`。
 - **内链**：README 链接到 `docs/SEO优化方案.md`、`docs/部署与域名方案.md`、`docs/验收报告.md`；文档之间互链。
@@ -153,7 +153,7 @@ README 是脸面，但准确比华丽重要。把「本机工具」和「未来�
 - GitHub README → 站点首页 → `/#workbench` 开始下载。
 - 站点静态页 → 对应教程 → 回首页工作台。
 - 技术文章 → GitHub → Release → 文档。
-- 用 UTM 区分来源：`https://shipinwu.cn/?utm_source=github&utm_medium=readme`；静态页同理。
+- 用 UTM 区分来源：`https://shipinwu.top/?utm_source=github&utm_medium=readme`；静态页同理。
 - 观察：GitHub Traffic（views/clones/referrers）、站点来源、issue 关键词、Star 转化率。不要只看 Star。
 
 ## 8. 不要做

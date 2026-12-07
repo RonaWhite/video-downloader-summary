@@ -738,6 +738,11 @@ export default function App() {
                 </>
               ) : null}
             </dl>
+            {ai && ai.requires_login && !ai.signed_in ? (
+              <p className="notice notice--error">
+                公开试用期间需要先登录账号才能生成学习总结（视频下载不需要登录）。请点右上角「登录 / 注册」。
+              </p>
+            ) : null}
             {ai && (!ai.configured || (preview.requires_alignment !== false && !ai.alignment_ready)) ? (
               <p className="notice notice--error">{ai.detail}</p>
             ) : null}
@@ -759,16 +764,18 @@ export default function App() {
               </button>
               <button
                 className="btn btn--primary"
-                disabled={summaryBusy || !ai?.configured || (preview.requires_alignment !== false && !ai.alignment_ready) || ai?.quota?.remaining === 0}
+                disabled={summaryBusy || !ai?.configured || (preview.requires_alignment !== false && !ai.alignment_ready) || ai?.quota?.remaining === 0 || (ai?.requires_login === true && ai?.signed_in !== true)}
                 onClick={() => {
                   void confirmSummary();
                 }}
               >
                 {summaryBusy
                   ? "正在创建…"
-                  : ai?.quota?.remaining === 0
-                    ? "今日免费次数已用完"
-                    : "同意云端处理并开始"}
+                  : ai?.requires_login === true && ai?.signed_in !== true
+                    ? "请先登录账号"
+                    : ai?.quota?.remaining === 0
+                      ? "今日免费次数已用完"
+                      : "同意云端处理并开始"}
               </button>
             </div>
           </section>

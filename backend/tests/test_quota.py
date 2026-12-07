@@ -162,3 +162,39 @@ def test_quota_rows_follow_identity_on_login_claim(state):
     assert client.get("/api/ai/status").json()["quota"]["used"] == 1
     assert service.quota(owner)["used"] == 1
     assert service.quota(sid)["used"] == 0
+
+
+def test_daily_budget_caps_site_wide_spend(state):
+    """全站每日预算：跨身份、跨任务累计，超过即拒绝预留。"""
+    _, service, sid = state
+    conn = service.store._conn()
+    start = quota.day_start()
+    assert service.store.reserve("sum_x", "att_x", "asr", 2.0, 5.0, daily_budget=3.0, day_start=start)
+    # 另一个任务也要算进同一个当日池子
+    assert service.store.reserve("sum_y", "att_y", "asr", 2.0, 5.0, daily_budget=3.0, day_start=start) is None
+    assert service.store.spent_since(start) == pytest.approx(2.0)
+    # 预算为 0 表示不封顶
+    assert service.store.reserve("sum_z", "att_z", "summary", 100.0, 500.0, daily_budget=0.0, day_start=start)
+
+
+def test_day_start_is_local_midnight():
+    now = time.time()
+    start = quota.day_start(now)
+    assert start <= now < start + 86400
+    assert quota.today(start) == quota.today(now)
+
+
+def test_summary_requires_login_blocks_anonymous_submit(state):
+    client, service, sid = state
+    object.__setattr__(service.settings, "summary_requires_login", True)
+    blocked = submit(client, make_artifact(service, sid, 1))
+    assert blocked.status_code == 401, blocked.text
+    assert blocked.json()["error"]["code"] == "login_required"
+    # 登录后放行
+    registered = client.post("/api/auth/register", json={"email": "gated@example.com", "password": "passphrase-9"})
+    assert registered.status_code == 200, registered.text
+    owner = service.store._conn().execute("SELECT owner_sid FROM auth_users WHERE email=?", ("gated@example.com",)).fetchone()[0]
+    allowed = submit(client, make_artifact(service, owner, 2))
+    assert allowed.status_code == 202, allowed.text
+    payload = client.get("/api/ai/status").json()
+    assert payload["requires_login"] is True and payload["signed_in"] is True

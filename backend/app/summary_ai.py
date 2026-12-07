@@ -20,8 +20,10 @@ class SummaryError(Exception):
 
 
 class DeepSeek:
-    def __init__(self, store: SummaryStore, row: dict, budget: float, cancel: Path):
+    def __init__(self, store: SummaryStore, row: dict, budget: float, cancel: Path,
+                 daily_budget: float = 0.0, day_start: float = 0.0):
         self.store, self.row, self.budget, self.cancel = store, row, budget, cancel
+        self.daily_budget, self.day_start = daily_budget, day_start
         self.key = os.environ.get("DEEPSEEK_API_KEY", "")
         self._client: httpx.Client | None = None
         self._lock = threading.Lock()
@@ -53,8 +55,12 @@ class DeepSeek:
     def request(self, endpoint: str, kind: str, cost: float, *, seconds: float = 0, payload: dict | None = None, audio: Path | None = None) -> dict:
         for attempt in range(3):
             self.check_cancel()
-            rid = self.store.reserve(self.row["id"], self.store.attempt_id(self.row["id"]), kind, cost, self.budget, seconds)
+            rid = self.store.reserve(self.row["id"], self.store.attempt_id(self.row["id"]), kind, cost, self.budget, seconds,
+                                     daily_budget=self.daily_budget, day_start=self.day_start)
             if rid is None:
+                if self.daily_budget > 0 and self.store.spent_since(self.day_start) + cost > self.daily_budget:
+                    raise SummaryError("daily_budget_exceeded",
+                        "站点今天的学习总结额度已用完，明天会自动恢复；视频下载仍然免费。")
                 raise SummaryError("budget_exceeded", "达到本次总结的费用预留上限；已完成内容已保存，可调整预算后重试。")
             try:
                 client = self.client()

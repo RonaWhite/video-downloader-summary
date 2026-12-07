@@ -43,6 +43,12 @@ def today(now: float | None = None) -> str:
     return datetime.fromtimestamp(time.time() if now is None else now).strftime("%Y-%m-%d")
 
 
+def day_start(now: float | None = None) -> float:
+    """Local midnight as a unix timestamp; the全站预算 window resets here."""
+    moment = datetime.fromtimestamp(time.time() if now is None else now)
+    return moment.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+
 def _count(conn, owner: str, day: str) -> int:
     return conn.execute(
         "SELECT COUNT(*) FROM quota_usage WHERE owner=? AND day=? AND status='used'", (owner, day)

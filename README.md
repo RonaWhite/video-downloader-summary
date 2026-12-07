@@ -6,9 +6,21 @@
 
 [快速开始](#快速开始) · [功能](#特性) · [AI 总结](#学习总结) · [平台支持](#平台支持) · [部署边界](#免责声明) · [文档](#文档)
 
+**在线体验：<https://shipinwu.top>**（家里电脑 + Cloudflare Tunnel 的公网试用形态，本机不常开时可能打不开）
+
 基于 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 的多平台视频下载 Web 应用：浏览器里粘贴链接，选择画质或音频，下载到自己的电脑。中文界面、任务可取消/重试、刷新不丢历史，**不读取也不使用任何源视频平台的用户登录 Cookie**。视频下载永久免费；学习总结优先复用平台字幕，无可用字幕时使用 DeepSeek 云端转写与 WhisperX 本机对齐，再由 DeepSeek 生成笔记，API 费用由本机配置的账号承担。会员 ¥14.99 一次性开通 30 天、不自动续费：国内走爱发电（微信/支付宝），海外可配 Stripe；都未配置时使用本地演示收银台。
 
-> **当前状态（2026-12-04）**：下载、学习总结、账号、¥14.99 双通道会员均已可用；公网试用的 P0 硬化已完成，可按 [部署与域名方案](docs/部署与域名方案.md) 用 Cloudflare Tunnel 给朋友试用。域名注册与正式运营尚未上线。
+> **当前状态（2026-12-07）**：下载、学习总结、账号、¥14.99 双通道会员均已可用；已用 `shipinwu.top` + Cloudflare Tunnel 跑通公网访问，并补上三层防刷（全站每日 AI 预算封顶、总结必须登录、Cloudflare 按 IP 限流）。仍是单机单实例的公网试用，不是正式运营。
+
+## 界面
+
+![首页：粘贴链接即可解析下载](docs/assets/screenshot-home.png)
+
+![学习笔记：左侧回看原视频，右侧按章节读笔记](docs/assets/screenshot-notes.png)
+
+![思维导图：章节与知识点自动成图，可导出 PNG / SVG](docs/assets/screenshot-mindmap.png)
+
+![会员：¥14.99 一次性 30 天，不自动续费](docs/assets/screenshot-membership.png)
 
 ## 特性
 
@@ -61,7 +73,7 @@ Windows 启动（全部新运行数据、模型和临时文件写入 E 盘）：
 .\Start-ClipSave-Public.ps1 -Port 8765 -PublicHosts "你的域名"
 ```
 
-它会以公网账号模式启动（`CLIPSAVE_AUTH_DEVELOPMENT_MODE=0`、Host/Origin 白名单、Secure Cookie、每浏览器并发上限）。朋友通过 `https://你的域名` 访问；本地开发仍用 `Start-ClipSave.ps1`。建议在 Cloudflare Zero Trust 再加一层邮箱 PIN 的 Access 策略，避免被陌生人扫到。
+它会以公网账号模式启动（`CLIPSAVE_AUTH_DEVELOPMENT_MODE=0`、Host/Origin 白名单、Secure Cookie、每浏览器并发上限、总结必须登录、全站每日 AI 预算封顶）。朋友通过 `https://你的域名` 访问；本地开发仍用 `Start-ClipSave.ps1`。想进一步收紧，可在 Cloudflare Zero Trust 加一层邮箱 PIN 的 Access 策略。
 
 生产前端构建输出：`E:\Codex产物\视频下载与总结器\frontend-dist`。
 
@@ -145,19 +157,23 @@ npm run dev
 winget install --id Cloudflare.cloudflared
 cloudflared tunnel login
 
-# 2. 建隧道、绑域名（示例域名 shipinwu.cn）
+# 2. 建隧道、绑域名（示例域名 shipinwu.top）
 cloudflared tunnel create clipsave
-cloudflared tunnel route dns clipsave shipinwu.cn
+cloudflared tunnel route dns clipsave shipinwu.top
 
 # 3. 公网模式启动（不要用开发模式）
-.\Start-ClipSave-Public.ps1 -Port 8765 -PublicHosts shipinwu.cn
+.\Start-ClipSave-Public.ps1 -Port 8765 -PublicHosts shipinwu.top
 ```
 
-`Start-ClipSave-Public.ps1` 会设置 `CLIPSAVE_AUTH_DEVELOPMENT_MODE=0`、`CLIPSAVE_PUBLIC_HOSTS`、`CLIPSAVE_TRUST_PROXY_HEADERS=1`。公网模式仍可注册/登录/购买会员，但**站内信箱、邮箱验证和找回密码会关闭**（当前没有真实邮件服务）；开发调试请继续用 `Start-ClipSave.ps1`。
+`Start-ClipSave-Public.ps1` 会设置 `CLIPSAVE_AUTH_DEVELOPMENT_MODE=0`、`CLIPSAVE_PUBLIC_HOSTS`、`CLIPSAVE_TRUST_PROXY_HEADERS=1`，并默认打开 `CLIPSAVE_SUMMARY_REQUIRES_LOGIN=1` 与 `CLIPSAVE_SUMMARY_DAILY_BUDGET=3.0`。公网模式仍可注册/登录/购买会员，但**站内信箱、邮箱验证和找回密码会关闭**（当前没有真实邮件服务）；开发调试请继续用 `Start-ClipSave.ps1`。
 
-只给朋友用的话，建议再开 **Cloudflare Access**（Zero Trust 免费版最多 50 人）：朋友先用邮箱收验证码，通过后才进站点，能挡住扫描器和白嫖 AI 额度的陌生人。步骤见部署文档 12.9 节。
+公网防刷做了三层，缺一层都不算完整：
 
-> 这是「朋友试用」形态，不是正式运营：本机需保持开机，家庭上行带宽有限，出站隔离、真实邮件、按 IP 限流等 P1 项还未做。
+1. **全站每日 AI 预算封顶**（`CLIPSAVE_SUMMARY_DAILY_BUDGET`，默认 3 元）：按天累计所有身份的 DeepSeek 花费，到顶后当天不再接新的转写/总结请求，明天自动恢复。这是兜住「换 Cookie 绕开个人额度」的最后一道闸。
+2. **总结必须登录**（`CLIPSAVE_SUMMARY_REQUIRES_LOGIN=1`）：视频下载仍免登录，AI 总结要求先注册账号，配合每日 3 次额度与 IP 限流。
+3. **Cloudflare 免费版 Rate Limiting**：在 Cloudflare 面板给 `/api/summaries` 加一条按 IP 的限流规则（例如 10 次/分钟，超限 429）。这一步在 Cloudflare 后台做，不在代码里。
+
+> 这是「公网试用」形态，不是正式运营：本机需保持开机，家庭上行带宽有限，真实邮件、出站访问隔离、全局监控等 P1 项仍未做。Cloudflare 服务条款不把其带宽当视频 CDN 用，本项目下载流量最终走各平台源站，风险较低但不承诺大规模免费容忍。
 
 ## 配置
 
@@ -179,11 +195,13 @@ cloudflared tunnel route dns clipsave shipinwu.cn
 | `CLIPSAVE_EXTRA_ORIGINS` | 空 | 额外允许的 Origin（逗号分隔） |
 | `CLIPSAVE_BROWSER_CHANNEL` | 空 | 抖音插件浏览器通道（`chrome` / `msedge`） |
 | `CLIPSAVE_AUTH_DEVELOPMENT_MODE` | `1` | 本地开发账号模式：站内信箱可用，且只允许 loopback。公网试用必须设为 `0`，同时配置 `CLIPSAVE_PUBLIC_HOSTS` |
-| `CLIPSAVE_PUBLIC_HOSTS` | 空 | 公网域名白名单（逗号分隔，如 `shipinwu.cn,www.shipinwu.cn`）；公网模式必填，自动放行 `https://` Origin |
+| `CLIPSAVE_PUBLIC_HOSTS` | 空 | 公网域名白名单（逗号分隔，如 `shipinwu.top,www.shipinwu.top`）；公网模式必填，自动放行 `https://` Origin |
 | `CLIPSAVE_TRUST_PROXY_HEADERS` | `0` | 设为 `1` 时信任 `X-Forwarded-For` / `X-Forwarded-Proto`；只在 Cloudflare Tunnel / 反向代理后面开启 |
 | `CLIPSAVE_ANONYMOUS_JOB_LIMIT` | `2` | 同一浏览器同时进行的下载任务上限（公网防滥用） |
 | `CLIPSAVE_ANONYMOUS_ANALYSIS_LIMIT` | `4` | 同一浏览器同时进行的解析上限（公网防滥用） |
 | `CLIPSAVE_SUMMARY_FREE_DAILY` | `3` | 每个身份每天免费生成学习总结的次数；`0` 表示不限次 |
+| `CLIPSAVE_SUMMARY_DAILY_BUDGET` | `3.0` | 全站每天最多花在 DeepSeek 上的金额（元），跨身份跨任务累计；`0` 表示不封顶。公网试用的最后一道闸 |
+| `CLIPSAVE_SUMMARY_REQUIRES_LOGIN` | `0` | 设为 `1` 时，未登录不能提交学习总结（视频下载不受影响）。公网脚本默认开启 |
 | `AFDIAN_USER_ID` | 空 | 爱发电创作者 user_id；与下面两项都配置齐才启用爱发电收款。可用 `Set-AfdianSecrets.ps1` 加密保存 |
 | `AFDIAN_API_TOKEN` | 空 | 爱发电开放接口 API Token（后端查询订单用，不返回前端）。可用 `Set-AfdianSecrets.ps1` 加密保存 |
 | `AFDIAN_PLAN_ID` | 空 | 爱发电方案 plan_id（32 位十六进制）。可用 `Set-AfdianSecrets.ps1` 加密保存；想先看账号下有哪些方案就运行 `Get-AfdianPlans.ps1` |
@@ -210,7 +228,7 @@ npm run build
 npm run e2e
 ```
 
-最新回归（2026-12-04）：后端全量 pytest 通过、1 项隔离对齐环境相关跳过，其中 `test_billing.py` 19 项、`test_auth.py` 14 项通过；前端 44 项单测、类型检查和生产构建通过。字幕/ASR 两条路线在学习页 375px/768px/1024px/1440px 共 28 项、下载工作台 375px/768px/1024px/1440px 共 26 项浏览器检查全部通过，未调用付费 AI。另有并发解析回归（7 轮 × 3 并发、21 次解析全部 succeeded）与离线端到端复跑（复用已付费转录、打桩替代大模型）验证常驻对齐会话与笔记合并链路。账号流程在独立服务上跑通注册→站内信箱验证→退出→重置→新密码登录（375px 无溢出、无脚本报错），并有前端 `node e2e/auth.mjs` 的 mock 回归；会员购买在本地演示模式下跑通注册→登录→下单→演示支付→开通生效→取消回跳（`node e2e/membership.mjs`），Stripe 测试模式已在本机用测试卡完成 Checkout 支付并开通会员，爱发电通道用真实凭据验证到下单链接与 pending 查单（未做真实付款）。2026-12-04 增补公网试用模式：后端新增公网绑定、Host/Origin、每浏览器并发与站内信箱隔离测试；用 `TestClient` 验证 `Host: shipinwu.cn` 可注册/登录/退出、`dev-mailbox` 404、跨站 CSRF 403，Edge 实测公网/本地两种账号弹窗行为正确。历史下载与学习工作台验收及当前限制见 [验收报告](docs/验收报告.md)。
+最新回归（2026-12-07）：后端全量 pytest 通过、1 项隔离对齐环境相关跳过，其中 `test_billing.py` 19 项、`test_auth.py` 14 项通过；前端 44 项单测、类型检查和生产构建通过。字幕/ASR 两条路线在学习页 375px/768px/1024px/1440px 共 28 项、下载工作台 375px/768px/1024px/1440px 共 26 项浏览器检查全部通过，未调用付费 AI。另有并发解析回归（7 轮 × 3 并发、21 次解析全部 succeeded）与离线端到端复跑（复用已付费转录、打桩替代大模型）验证常驻对齐会话与笔记合并链路。账号流程在独立服务上跑通注册→站内信箱验证→退出→重置→新密码登录（375px 无溢出、无脚本报错），并有前端 `node e2e/auth.mjs` 的 mock 回归；会员购买在本地演示模式下跑通注册→登录→下单→演示支付→开通生效→取消回跳（`node e2e/membership.mjs`），Stripe 测试模式已在本机用测试卡完成 Checkout 支付并开通会员，爱发电通道用真实凭据验证到下单链接与 pending 查单（未做真实付款）。2026-12-04 增补公网试用模式：后端新增公网绑定、Host/Origin、每浏览器并发与站内信箱隔离测试；用 `TestClient` 验证 `Host: shipinwu.top` 可注册/登录/退出、`dev-mailbox` 404、跨站 CSRF 403，Edge 实测公网/本地两种账号弹窗行为正确。2026-12-07 增补三层防刷：`test_quota.py` 新增全站每日预算跨任务累计、`day_start` 为本地午夜、以及「未登录提交总结返回 401 `login_required`」三项测试；实测公网 `https://shipinwu.top` 与 `www.shipinwu.top` 首页 200、`/api/ai/status` 返回已配置密钥与 3/3 额度。历史下载与学习工作台验收及当前限制见 [验收报告](docs/验收报告.md)。
 
 可运行 `.\Test-ClipSave.ps1 -BaseUrl http://127.0.0.1:8766`，把测试临时目录和报告定向到 E 盘。学习页 E2E 为 `node frontend/e2e/learning.mjs`，使用明确标注的本地验证会话，不创建假的真实下载记录。
 

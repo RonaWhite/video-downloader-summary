@@ -99,7 +99,7 @@ def test_subtitle_pipeline_skips_asr_ffmpeg_alignment_and_retry_uses_snapshot(st
     root = service.root / sid; root.mkdir()
     fail = [True]
     class AI:
-        def __init__(self, *a): pass
+        def __init__(self, *a, **kw): pass
         def check_cancel(self): pass
         def transcribe(self, *a): pytest.fail("subtitles must never trigger ASR")
         def complete(self, *a):
@@ -140,7 +140,7 @@ def test_invalid_frozen_subtitles_never_fall_back_to_paid_asr(state, monkeypatch
     service.store._conn().execute("UPDATE summaries SET transcript_source_json=? WHERE id=?", (json.dumps(broken), sid))
     root = service.root / sid; root.mkdir()
     class AI:
-        def __init__(self, *a): pass
+        def __init__(self, *a, **kw): pass
         def check_cancel(self): pass
         def transcribe(self, *a): pytest.fail("no unconfirmed billing")
         def complete(self, *a): pytest.fail("invalid input")
@@ -345,7 +345,7 @@ def test_pipeline_summary_retry_reuses_paid_asr_and_local_alignment(state, monke
         (root/f"window-{i}.wav").write_bytes(b"wave")
     calls=[];call_lock=threading.Lock();fail=[True]
     class FakeAI:
-        def __init__(self,*args):pass
+        def __init__(self,*args,**kwargs):pass
         def check_cancel(self):pass
         def transcribe(self,audio,duration):
             with call_lock:calls.append(audio.name)
@@ -399,7 +399,7 @@ def test_alignment_oom_retries_smaller_chunks_and_preserves_paid_asr(state, monk
         service.store._conn().execute("INSERT INTO summary_windows VALUES(?,?,?,?,?,?,NULL)",
             (sid,i,i*20,(i+1)*20,"已有付费转录","paid"))
     class OfflineAI:
-        def __init__(self,*args):pass
+        def __init__(self,*args,**kwargs):pass
         def check_cancel(self):pass
         def transcribe(self,*args):pytest.fail("cached ASR must not be billed again")
         def complete(self,*args):pytest.fail("failed alignment must not trigger paid notes")

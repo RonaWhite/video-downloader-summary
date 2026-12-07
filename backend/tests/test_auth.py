@@ -203,13 +203,13 @@ def public_app(tmp_path):
         Settings(
             data_dir=tmp_path,
             auth_development_mode=False,
-            public_hosts=("shipinwu.cn", "www.shipinwu.cn"),
+            public_hosts=("shipinwu.top", "www.shipinwu.top"),
         )
     )
 
 
 def public_browser(app, peer="127.0.0.1"):
-    return TestClient(app, base_url="https://shipinwu.cn", client=(peer, 50000))
+    return TestClient(app, base_url="https://shipinwu.top", client=(peer, 50000))
 
 
 def test_public_mode_allows_account_lifecycle_without_mailbox(public_app):
@@ -232,7 +232,7 @@ def test_public_mode_allows_account_lifecycle_without_mailbox(public_app):
 
 def test_public_mode_accepts_https_origin_and_still_blocks_foreign(public_app):
     c = public_browser(public_app)
-    assert c.get("/api/health", headers={"origin": "https://shipinwu.cn"}).status_code == 200
+    assert c.get("/api/health", headers={"origin": "https://shipinwu.top"}).status_code == 200
     assert c.get("/api/health", headers={"origin": "https://evil.example"}).json()["error"]["code"] == "bad_origin"
     assert c.get("/api/health", headers={"host": "evil.example"}).json()["error"]["code"] == "bad_host"
     # A cross-site form post is still rejected even in public mode.

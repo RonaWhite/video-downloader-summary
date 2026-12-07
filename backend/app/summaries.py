@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from .processes import ProcessTree, popen_kwargs
-from .quota import QuotaError, charge_in_tx, exhausted_message as quota_message, refund as refund_quota, snapshot as quota_snapshot
+from .quota import QuotaError, charge_in_tx, exhausted_message as quota_message, refund as refund_quota, snapshot as quota_snapshot, day_start as quota_day_start
 from .scheduler import SchedulerError
 from .summary_store import ACTIVE, SummaryStore, WINDOW_SECONDS
 from .summary_types import summary_dto
@@ -77,8 +77,9 @@ class Summaries:
             return {**state, "limited": False, "member": True, "remaining": None}
         return state
 
-    def status_for(self, session: str) -> dict:
-        return {**self.status(), "quota": self.quota(session)}
+    def status_for(self, session: str, signed_in: bool = False) -> dict:
+        return {**self.status(), "quota": self.quota(session),
+                "requires_login": bool(self.settings.summary_requires_login), "signed_in": bool(signed_in)}
 
     def start(self):
         self.store.recover()
@@ -239,9 +240,15 @@ class Summaries:
         self.store._conn().execute("INSERT INTO summary_previews VALUES(?,?,?,?,?)", (pid, session, aid, json.dumps(payload, ensure_ascii=False), time.time()+600))
         return {**payload, "transcript_source": public_source(source)}
 
-    def submit(self, pid, session, confirmed):
+    def require_login(self, signed_in: bool) -> None:
+        """公网试用期把总结锁在登录之后：匿名只保留下载能力。"""
+        if self.settings.summary_requires_login and not signed_in:
+            raise SchedulerError("login_required", "公开试用期间需要先注册或登录，登录后才能生成学习总结。", 401)
+
+    def submit(self, pid, session, confirmed, signed_in=False):
         if not confirmed:
             raise SchedulerError("cloud_confirmation_required", "请确认将音频和转录发送给 DeepSeek。", 400)
+        self.require_login(signed_in)
         with self.lock:
             preview = self.store._conn().execute("SELECT * FROM summary_previews WHERE id=? AND session_id=?", (pid, session)).fetchone()
             if not preview or preview["expires_at"] < time.time():
@@ -300,7 +307,7 @@ class Summaries:
                 self.leases[row["id"]] = artifact["id"]
             return self.dto(row), fresh
 
-    def action(self, sid, session, action):
+    def action(self, sid, session, action, signed_in=False):
         with self.lock:
             row = self.get(sid, session)
             if action == "cancel":
@@ -318,6 +325,7 @@ class Summaries:
             elif action == "retry":
                 if row["status"] not in {"failed", "cancelled"}:
                     raise SchedulerError("invalid_state", "只有失败或取消的任务可重试。", 409)
+                self.require_login(signed_in)
                 if self.running and self.running["id"] == sid:
                     raise SchedulerError("invalid_state", "正在结束上一次尝试，请稍后重试。", 409)
                 status = self.status()
@@ -386,6 +394,7 @@ class Summaries:
         request = {"id": sid, "db": str(self.settings.db_path), "work": str(root), "source": artifact.get("path", ""),
             "models": self.settings.alignment_models, "alignment_python": self.settings.alignment_python,
             "budget": self.settings.summary_budget, "ffmpeg": shutil.which("ffmpeg") or "ffmpeg",
+            "daily_budget": self.settings.summary_daily_budget, "day_start": quota_day_start(),
             "asr_concurrency": self.settings.summary_asr_concurrency,
             "notes_concurrency": self.settings.summary_notes_concurrency}
         path = root / "request.json"
@@ -450,7 +459,7 @@ def install_summary_routes(app, service: Summaries):
 
     @router.get("/api/ai/status")
     def status(request: Request):
-        return service.status_for(request.state.session_id)
+        return service.status_for(request.state.session_id, bool(getattr(request.state, "user", None)))
 
     @router.post("/api/summary-previews")
     def preview(payload: ArtifactIn, request: Request):
@@ -458,7 +467,8 @@ def install_summary_routes(app, service: Summaries):
 
     @router.post("/api/summaries")
     def create(payload: SummaryIn, request: Request):
-        dto, fresh = service.submit(payload.preview_id, request.state.session_id, payload.cloud_processing_confirmed)
+        dto, fresh = service.submit(payload.preview_id, request.state.session_id, payload.cloud_processing_confirmed,
+                                    bool(getattr(request.state, "user", None)))
         return JSONResponse(dto, status_code=202 if fresh else 200)
 
     @router.get("/api/summaries")
@@ -489,7 +499,7 @@ def install_summary_routes(app, service: Summaries):
 
     @router.post("/api/summaries/{sid}/retry")
     def retry(sid: str, request: Request):
-        return service.action(sid, request.state.session_id, "retry")
+        return service.action(sid, request.state.session_id, "retry", bool(getattr(request.state, "user", None)))
 
     @router.delete("/api/summaries/{sid}", status_code=204)
     def delete(sid: str, request: Request):
