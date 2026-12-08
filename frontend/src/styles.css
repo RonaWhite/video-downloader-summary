@@ -395,6 +395,8 @@ a {
   font-size: 16px;
   line-height: 1.7;
   color: var(--muted);
+  /* 中文没有空格可断，避免长句末尾只剩一两个字。 */
+  text-wrap: pretty;
 }
 
 .platforms {

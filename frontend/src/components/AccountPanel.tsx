@@ -16,7 +16,7 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "操作失败，请重试。";
 }
 
-export function AccountPanel() {
+export function AccountPanel({ openSignal = 0 }: { openSignal?: number }) {
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [statusError, setStatusError] = useState("");
   const [open, setOpen] = useState(false);
@@ -52,6 +52,10 @@ export function AccountPanel() {
       setOpen(true);
     }
   }, []);
+  useEffect(() => {
+    // 外部（比如点「生成学习总结」）请求登录时直接开窗；0 是初值，不代表请求。
+    if (openSignal > 0) setOpen(true);
+  }, [openSignal]);
   useEffect(() => {
     const node = dialog.current;
     if (!node) return;

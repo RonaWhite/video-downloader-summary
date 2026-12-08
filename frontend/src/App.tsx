@@ -81,6 +81,8 @@ export default function App() {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
+  /** 递增即请求账号窗口自己打开：生成总结反正要登录，别让用户自己去右上角找。 */
+  const [accountRequest, setAccountRequest] = useState(0);
   useEffect(() => {
     if (!preview) return;
     const previous = document.activeElement as HTMLElement | null;
@@ -133,6 +135,13 @@ export default function App() {
     setSummaryBusy(true);
     setSummaryError(null);
     try {
+      // 不是所有人都会去右上角找入口：既然总结必须登录，先问一句账号，登录成功再说。
+      const status = await aiStatus();
+      setAi(status);
+      if (status.requires_login && !status.signed_in) {
+        setAccountRequest((n) => n + 1);
+        return;
+      }
       const history = await listSummaries();
       const existing = history.items.find((s) => s.artifact_id === artifactId);
       if (existing) {
@@ -140,12 +149,7 @@ export default function App() {
         selectSummary(existing.id);
         return;
       }
-      const [p, status] = await Promise.all([
-        previewSummary(artifactId),
-        aiStatus(),
-      ]);
-      setPreview(p);
-      setAi(status);
+      setPreview(await previewSummary(artifactId));
     } catch (e) {
       setSummaryError(describeError(e));
     } finally {
@@ -165,6 +169,12 @@ export default function App() {
         .then(setAi)
         .catch(() => {});
     } catch (e) {
+      // 会话在这期间过期了：收掉预览框，直接把登录窗口递到用户面前。
+      if (e instanceof ApiError && e.code === "login_required") {
+        setPreview(null);
+        setAccountRequest((n) => n + 1);
+        return;
+      }
       setSummaryError(describeError(e));
     } finally {
       setSummaryBusy(false);
@@ -479,7 +489,7 @@ export default function App() {
         </nav>
         <div className="masthead__right">
           <MembershipPanel />
-          <AccountPanel />
+          <AccountPanel openSignal={accountRequest} />
         </div>
       </header>
 
@@ -529,8 +539,7 @@ export default function App() {
                   喜欢的视频，<span className="mark">一键存到本地。</span>
                 </h1>
                 <p className="lede">
-                  粘贴链接，立刻看到源站真实画质，一键保存为 MP4 或
-                  MP3，无需注册。
+                  粘贴链接，立刻看到源站真实画质，一键保存为 MP4 或 MP3。
                 </p>
               </div>
 
@@ -763,24 +772,18 @@ export default function App() {
               {preview.transcript_source?.subtitle_type === "automatic" ? " · 自动字幕可能存在识别错误" : ""}
               {preview.transcript_source?.fallback_reason ? `。${preview.transcript_source.fallback_reason}` : ""}
             </p>
-            <dl>
-              <dt>转写费用估算</dt>
-              <dd>约 ¥{preview.estimated_asr_yuan.toFixed(3)}，另加总结费用</dd>
-              <dt>本次预算预留上限</dt>
-              <dd>¥{preview.budget_yuan}（实际费用以服务商账单为准）</dd>
-              {ai?.quota?.limited ? (
-                <>
-                  <dt>今日免费额度</dt>
-                  <dd>
-                    剩余 {ai.quota.remaining} / {ai.quota.limit} 次
-                    {ai.quota.remaining === 0 ? "（明天自动恢复）" : "（每次生成学习总结占 1 次）"}
-                  </dd>
-                </>
-              ) : null}
-            </dl>
+            {ai?.quota?.limited ? (
+              <dl>
+                <dt>今日免费额度</dt>
+                <dd>
+                  剩余 {ai.quota.remaining} / {ai.quota.limit} 次
+                  {ai.quota.remaining === 0 ? "（明天自动恢复）" : "（每次生成学习总结占 1 次）"}
+                </dd>
+              </dl>
+            ) : null}
             {ai && ai.requires_login && !ai.signed_in ? (
               <p className="notice notice--error">
-                试用期间学习总结要登录才能用（下载不用登录）。点右上角「登录 / 注册」就行。
+                学习总结要登录账号才能用（下载不用登录）。
               </p>
             ) : null}
             {ai && (!ai.configured || (preview.requires_alignment !== false && !ai.alignment_ready)) ? (
@@ -804,8 +807,13 @@ export default function App() {
               </button>
               <button
                 className="btn btn--primary"
-                disabled={summaryBusy || !ai?.configured || (preview.requires_alignment !== false && !ai.alignment_ready) || ai?.quota?.remaining === 0 || (ai?.requires_login === true && ai?.signed_in !== true)}
+                disabled={summaryBusy || !ai?.configured || (preview.requires_alignment !== false && !ai.alignment_ready) || ai?.quota?.remaining === 0}
                 onClick={() => {
+                  if (ai?.requires_login === true && ai?.signed_in !== true) {
+                    setPreview(null);
+                    setAccountRequest((n) => n + 1);
+                    return;
+                  }
                   void confirmSummary();
                 }}
               >
