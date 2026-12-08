@@ -26,6 +26,10 @@ $tunnelErrLog = Join-Path $workDir 'cloudflared-boot-err.log'
 
 if (-not (Test-Path $workDir)) { New-Item -ItemType Directory -Force -Path $workDir | Out-Null }
 
+# 登录触发和 5 分钟看门狗可能同时进来；抢不到锁就直接退，避免起两份后端。
+$bootMutex = New-Object System.Threading.Mutex($false, 'Local\ClipSaveBoot')
+if (-not $bootMutex.WaitOne(0)) { exit 0 }
+
 function Write-BootLog([string]$Message) {
     $line = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
     Add-Content -Path $logPath -Value $line -Encoding UTF8
