@@ -4,8 +4,9 @@ import { chromium } from "playwright-core";
 
 const base = process.env.CLIPSAVE_BASE ?? "http://127.0.0.1:8766";
 const output = process.env.CLIPSAVE_SHOT_DIR ?? "E:/Codex产物/视频下载与总结器/字幕优先/outputs";
+const channel = process.env.CLIPSAVE_CHANNEL ?? "chrome";
 mkdirSync(output, { recursive: true });
-const browser = await chromium.launch({ channel: "chrome", headless: true });
+const browser = await chromium.launch({ channel, headless: true });
 try {
   for (const kind of ["subtitle", "asr"]) {
     for (const width of [390, 1440]) {
@@ -44,12 +45,13 @@ try {
       const button = modal.getByRole("button", { name: "同意云端处理并开始" });
       if ((await button.isEnabled()) !== (kind === "subtitle")) throw Error(`${kind}: incorrect readiness gate`);
       const text = await modal.innerText();
-      if (kind === "subtitle" && (!text.includes("¥0.000") || !text.includes("无需语音识别") || !text.includes("平台自动字幕"))) throw Error("missing subtitle consent/fee/source");
+      if (kind === "subtitle" && (!text.includes("无需语音识别") || !text.includes("平台自动字幕"))) throw Error("missing subtitle consent/source");
+      if (text.includes("费用估算") || text.includes("¥")) throw Error("confirmed dialog must not show fee estimates");
       if (kind === "asr" && !text.includes("未安装本机对齐模型")) throw Error("missing alignment warning");
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error("horizontal overflow");
       if (errors.length || paidCalls) throw Error("unexpected script error or summary submission");
       await page.screenshot({ path: `${output}/consent-${kind}-${width}.png`, fullPage: true });
-      console.log(`PASS ${kind} ${width}px: consent, cost, readiness, layout; paid calls=0`);
+      console.log(`PASS ${kind} ${width}px: consent, source, readiness, layout; no fee text; paid calls=0`);
       await modal.getByRole("button", { name: "返回", exact: true }).click();
       await page.goto(`${base}/#learn/fixture`);
       await page.getByRole("tab", { name: "转录原文", exact: true }).click();
