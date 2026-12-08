@@ -1,7 +1,9 @@
 ﻿# 把「视频坞」的自动拉起装到当前用户下（不需要管理员）：
-#   1) 启动文件夹里的 VBS —— 登录 Windows 后立刻跑一次
-#   2) 计划任务 ClipSave-Watchdog —— 每 5 分钟检查一次，挂了就拉回来
+#   启动文件夹里的 VBS —— 登录 Windows 后立刻静默跑一次 Start-ClipSave-Boot.ps1
 # 卸载：.\Install-ClipSave-Autostart.ps1 -Uninstall
+#
+# 为什么不用计划任务定期巡检：每次触发都会在桌面上闪一个控制台窗口，
+# 用一个站点换来每 5 分钟一次的打扰，不值得（2026-12-08 用户反馈）。
 
 param([switch]$Uninstall)
 
@@ -10,11 +12,17 @@ $root = $PSScriptRoot
 $startupDir = [Environment]::GetFolderPath('Startup')
 $vbsPath = Join-Path $startupDir 'ClipSave-Autostart.vbs'
 $bootScript = Join-Path $root 'Start-ClipSave-Boot.ps1'
-$taskName = 'ClipSave-Watchdog'
+# 旧版本装过的巡检任务，卸载和重装时都顺手清掉。
+$legacyTask = 'ClipSave-Watchdog'
 
-function Remove-Watchdog {
-    & schtasks /delete /tn $taskName /f 2>&1 | Out-Null
-    if ($LASTEXITCODE -eq 0) { Write-Host "已移除计划任务：$taskName" }
+function Remove-LegacyWatchdog {
+    # 任务不存在时 schtasks 会往 stderr 写 ERROR，这里吞掉，别让它中断安装。
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & schtasks /delete /tn $legacyTask /f 1>$null 2>$null
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    if ($code -eq 0) { Write-Host "已移除旧的巡检计划任务：$legacyTask" }
 }
 
 if ($Uninstall) {
@@ -24,7 +32,7 @@ if ($Uninstall) {
     } else {
         Write-Host '开机自启本来就没装。'
     }
-    Remove-Watchdog
+    Remove-LegacyWatchdog
     return
 }
 
@@ -44,16 +52,7 @@ shell.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""$bootScript
 Set-Content -Path $vbsPath -Value $vbs -Encoding ASCII
 Write-Host "已安装开机自启：$vbsPath"
 
-# 看门狗：DSH 重启、误关终端、异常退出都会带走后端/隧道，靠它 5 分钟内自己回来。
-# 用当前用户身份、登录后才跑，这样 DPAPI 才能解开 secrets\*.dpapi。
-$action = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $bootScript + '"'
-& schtasks /create /tn $taskName /tr $action /sc minute /mo 5 /f 2>&1 | Out-Null
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "已安装看门狗：计划任务 $taskName（每 5 分钟检查一次）"
-} else {
-    Write-Host '看门狗没装上（可能没有创建计划任务的权限），登录自启仍然有效。'
-    Write-Host '可以手动补：schtasks /create /tn ClipSave-Watchdog /tr "powershell.exe -NoProfile -ExecutionPolicy Bypass -File <启动脚本>" /sc minute /mo 5 /f'
-}
+Remove-LegacyWatchdog
 
 Write-Host "启动脚本：$bootScript"
 Write-Host '查看运行状态与自启日志：.\Show-ClipSave-Status.ps1'

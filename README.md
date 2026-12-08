@@ -177,23 +177,22 @@ cloudflared tunnel route dns clipsave shipinwu.top
 
 ### 登录后自动恢复服务
 
-电脑重启后不用手动开终端，登录 Windows 桌面就会自动把后端和隧道拉起来，中途被关掉也会自己回来：
+电脑重启后不用手动开终端，登录 Windows 桌面就会自动把后端和隧道拉起来：
 
 ```powershell
-.\Install-ClipSave-Autostart.ps1              # 装开机自启 + 5 分钟看门狗（不需要管理员）
-.\Install-ClipSave-Autostart.ps1 -Uninstall   # 取消以上两项
+.\Install-ClipSave-Autostart.ps1              # 装开机自启（不需要管理员）
+.\Install-ClipSave-Autostart.ps1 -Uninstall   # 取消开机自启
 .\Show-ClipSave-Status.ps1                    # 看后端 / 隧道 / 公网是否在跑
 .\Show-ClipSave-Status.ps1 -Stop              # 手动停掉后端和隧道
 ```
 
-安装脚本做两件事：
+安装脚本往当前用户的启动文件夹写一个 `ClipSave-Autostart.vbs`，登录后立刻跑一次启动脚本。VBS 是为了让拉起的 PowerShell 完全隐藏，否则登录时会闪一个黑框；它的内容必须是纯 ASCII，Windows Script Host 读不了带 BOM 的中文。
 
-1. 往当前用户的启动文件夹写 `ClipSave-Autostart.vbs`，登录后立刻跑一次启动脚本。
-2. 注册计划任务 `ClipSave-Watchdog`，每 5 分钟检查一次，后端或隧道不在就补起来——所以终端被误关、进程异常退出、甚至宿主程序（如 DSH）重启导致进程树被清掉，最多 5 分钟站点就恢复。看门狗由 Task Scheduler 拉起，父进程不在任何终端里，关终端不会牵连它。
+`Start-ClipSave-Boot.ps1` 是实际执行体，幂等：端口已在监听就跳过、隧道已在跑就跳过（只认 `tunnel run clipsave` 这条命令行，不会误伤机器上其它 cloudflared），并用 `Local\ClipSaveBoot` 互斥量防止重复启动两份。日志默认写在 `work\boot.log`。
 
-`Start-ClipSave-Boot.ps1` 是实际执行体，幂等：端口已在监听就跳过、隧道已在跑就跳过（只认 `tunnel run clipsave` 这条命令行，不会误伤机器上其它 cloudflared），并用 `Local\ClipSaveBoot` 互斥量防止登录触发与看门狗同时进来起两份。日志默认写在 `work\boot.log`。
+> 别用 `Start-Process` 在终端里手动拉起后端/隧道当作长期运行：那样它们是该终端的子进程，终端或宿主程序一退就被一起清掉（2026-12-08 站点掉线就是这种情况——重启 DSH 把从它会话里起的后端和隧道带走了，而登录自启只在登录时触发，不会补）。要长期运行就执行 `.\Start-ClipSave-Boot.ps1`，它拉起的两层进程都不挂在任何终端下。
 
-> 别用 `Start-Process` 在终端里手动拉起后端/隧道当作长期运行：那样它们是该终端的子进程，终端或宿主程序一退就被一起清掉（2026-12-08 站点掉线就是这种情况——重启 DSH 把从它会话里起的后端和隧道带走了，而登录自启只在登录时触发，不会补）。长期运行交给看门狗，或直接 `.\Start-ClipSave-Boot.ps1`。
+> 也**不要**用「每 N 分钟跑一次」的计划任务做巡检：Windows 每次触发都会在桌面上闪一个控制台窗口，用户会明确反感（2026-12-08 试用过 5 分钟看门狗，已按反馈移除）。真要做静默巡检，得让任务动作走 `wscript.exe <某个 .vbs>` 包一层，而不是直接调 `powershell.exe`。
 
 换机器部署时路径不用改代码，用参数覆盖即可（默认值是本机布局）：
 
@@ -204,7 +203,7 @@ cloudflared tunnel route dns clipsave shipinwu.top
 
 `-WorkDir` 是日志与运行数据目录，`-CloudflaredDir` 是 `cloudflared.exe` 和 `config.yml` 所在目录，两者都要指到你自己机器上的位置。
 
-**限制**：只能在「用户登录 Windows 之后」启动，因为 `secrets\*.dpapi` 用 DPAPI 的当前用户范围加密，换个身份解不开；看门狗同理，只在登录期间生效。要真正开机即起（登录界面就能访问）得改成 Windows 服务并用 `-LocalMachine` 范围重新加密凭证——那等于把密钥暴露给整台机器上的任何账户，所以没有默认这么做。另外电脑睡眠/休眠期间站点同样是断的，看门狗也叫不醒机器。隧道冷启动后大约需要 1 分钟才会恢复访问，期间 502 属正常。
+**限制**：只能在「用户登录 Windows 之后」启动，因为 `secrets\*.dpapi` 用 DPAPI 的当前用户范围加密，换个身份解不开。要真正开机即起（登录界面就能访问）得改成 Windows 服务并用 `-LocalMachine` 范围重新加密凭证——那等于把密钥暴露给整台机器上的任何账户，所以没有默认这么做。另外电脑睡眠/休眠期间站点同样是断的；隧道冷启动后大约需要 1 分钟才会恢复访问，期间 502 属正常。站点打不开时先跑 `.\Show-ClipSave-Status.ps1` 看是哪一段断了，`-Stop` 之后再跑一次 `.\Start-ClipSave-Boot.ps1` 即可。
 
 ## 配置
 
