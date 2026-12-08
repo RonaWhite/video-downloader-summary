@@ -47,6 +47,39 @@ def test_normalize_url_canonicalizes_douyin_video(raw: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("raw", "expected_platform", "expected_url"),
+    [
+        (
+            "7.43 复制打开抖音，看看【某某的作品】这个视频太有意思了 https://v.douyin.com/iAbCdEf/ 复制此链接，打开Dou音搜索",
+            "douyin",
+            "https://v.douyin.com/iAbCdEf/",
+        ),
+        (
+            "【标题】超好看的视频 http://xhslink.com/o/8EdAsqD7SKT，快来看",
+            "xiaohongshu",
+            "http://xhslink.com/o/8EdAsqD7SKT",
+        ),
+        ("看这个 https://b23.tv/abc123 。", "bilibili", "https://b23.tv/abc123"),
+        (
+            "分享一个视频 https://www.kuaishou.com/short-video/3xq7mzk2vbd9w4e👍",
+            "kuaishou",
+            "https://www.kuaishou.com/short-video/3xq7mzk2vbd9w4e",
+        ),
+    ],
+)
+def test_normalize_url_extracts_link_from_share_text(raw: str, expected_platform: str, expected_url: str) -> None:
+    result = engine.normalize_url(raw)
+    assert result.platform == expected_platform
+    assert result.url == expected_url
+
+
+def test_normalize_url_rejects_share_text_without_link() -> None:
+    with pytest.raises(engine.InputError) as excinfo:
+        engine.normalize_url("这段文字里没有任何链接，只是一段中文说明")
+    assert excinfo.value.code == "invalid_url"
+
+
+@pytest.mark.parametrize(
     ("raw", "code"),
     [
         ("", "invalid_url"),

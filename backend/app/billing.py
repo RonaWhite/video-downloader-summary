@@ -549,7 +549,7 @@ def install_billing_routes(app, billing: Billing):
     def require_user(request: Request) -> dict:
         user = request.state.user
         if not user:
-            raise BillingError("login_required", "请先登录再购买会员。", 401)
+            raise BillingError("login_required", "会员绑在账号上，先登录再开通。", 401)
         return user
 
     @router.get("/status")

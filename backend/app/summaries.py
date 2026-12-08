@@ -243,7 +243,7 @@ class Summaries:
     def require_login(self, signed_in: bool) -> None:
         """公网试用期把总结锁在登录之后：匿名只保留下载能力。"""
         if self.settings.summary_requires_login and not signed_in:
-            raise SchedulerError("login_required", "公开试用期间需要先注册或登录，登录后才能生成学习总结。", 401)
+            raise SchedulerError("login_required", "学习总结要登录才能用，先登录一下吧。", 401)
 
     def submit(self, pid, session, confirmed, signed_in=False):
         if not confirmed:

@@ -24,9 +24,9 @@ function withHint(error: unknown, hint: string) {
 function payError(error: unknown) {
   const message = describe(error);
   if (/爱发电|afdian/i.test(message) && /token|sign|配置|user_id/i.test(message)) {
-    return "支付通道暂时不可用，请稍后再试或直接联系作者。如果已经扣款，请联系作者补发会员。";
+    return "支付通道暂时不可用，请稍后再试，或者直接联系作者。要是钱已经扣了，联系作者补发会员就行。";
   }
-  return withHint(error, "如果确实已经付款，可以稍后再点「我已支付，刷新状态」。");
+  return withHint(error, "如果钱已经付了，可以稍后再点「我已支付，刷新状态」。");
 }
 
 function until(iso: string | null) {
@@ -91,11 +91,11 @@ export function MembershipPanel() {
     if (!result) return;
     setOpen(true);
     if (result.state === "cancel") {
-      setMessage("已取消支付，没有扣款。需要时可以重新开通。");
+      setMessage("这次没有扣款，想开通随时再来。");
       return;
     }
     if (!result.sessionId) {
-      setError("没有收到支付会话编号，请重新开通；若已付款，请联系客服核对。");
+      setError("这次没拿到订单号，麻烦重新点一次开通。如果钱已经付了，找客服帮你核对。");
       return;
     }
     setBusy(true);
@@ -108,7 +108,7 @@ export function MembershipPanel() {
         setError(
           withHint(
             e,
-            "如果已经扣款，请稍后刷新页面；系统会通过支付平台的通知自动补发会员。",
+            "如果钱已经扣了，稍等一会儿刷新页面就行，支付平台的通知到了会自动给你开通。",
           ),
         );
       })
@@ -332,7 +332,7 @@ export function MembershipPanel() {
               {busy ? "正在创建订单…" : member ? `再买 ${plan.days} 天` : `开通 ${plan.days} 天`}
             </button>
             {signedIn === false ? (
-              <p className="field-note">请先用右上角「登录 / 注册」登录，会员会记在这个账号上。</p>
+              <p className="field-note">会员是绑在账号上的，先点右上角「登录 / 注册」，登录完再回来开通就行。</p>
             ) : null}
           </section>
         ) : null}

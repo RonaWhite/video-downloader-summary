@@ -175,6 +175,21 @@ cloudflared tunnel route dns clipsave shipinwu.top
 
 > 这是「公网试用」形态，不是正式运营：本机需保持开机，家庭上行带宽有限，真实邮件、出站访问隔离、全局监控等 P1 项仍未做。Cloudflare 服务条款不把其带宽当视频 CDN 用，本项目下载流量最终走各平台源站，风险较低但不承诺大规模免费容忍。
 
+### 登录后自动恢复服务
+
+电脑重启后不用手动开终端，登录 Windows 桌面就会自动把后端和隧道拉起来：
+
+```powershell
+.\Install-ClipSave-Autostart.ps1              # 装进当前用户的启动文件夹（不需要管理员）
+.\Install-ClipSave-Autostart.ps1 -Uninstall   # 取消
+.\Show-ClipSave-Status.ps1                    # 看后端 / 隧道 / 公网是否在跑
+.\Show-ClipSave-Status.ps1 -Stop              # 手动停掉后端和隧道
+```
+
+`Start-ClipSave-Boot.ps1` 是实际执行体，幂等：端口已在监听就跳过、隧道已在跑就跳过（只认 `tunnel run clipsave` 这条命令行，不会误伤机器上其它 cloudflared）。日志写在 `work\boot.log`。
+
+**限制**：只能在「用户登录 Windows 之后」启动，因为 `secrets\*.dpapi` 用 DPAPI 的当前用户范围加密，换个身份解不开。要真正开机即起（登录界面就能访问）得改成 Windows 服务并用 `-LocalMachine` 范围重新加密凭证——那等于把密钥暴露给整台机器上的任何账户，所以没有默认这么做。另外电脑睡眠/休眠期间站点同样是断的。隧道冷启动后大约需要 1 分钟才会恢复访问，期间 502 属正常。
+
 ## 配置
 
 所有安全参数只从环境变量读取；`Start-ClipSave.ps1` 会在变量未设置时，用当前 Windows 用户的 DPAPI 解密 `secrets\*.dpapi` 后加载，不覆盖你显式设置的值。前端无法提交这些参数。

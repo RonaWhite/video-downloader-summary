@@ -132,7 +132,7 @@ export function AccountPanel() {
           ? "每日免费额度与会员购买已生效。"
           : development
             ? "本地账号 · 每日免费额度与会员购买已生效，真实邮件尚未接入。不发送真实邮件，请勿使用重要账号的密码。"
-            : "站内账号 · 每日免费额度与会员购买已生效。暂未接入邮件服务，因此没有邮箱验证与找回密码。"}
+            : "站内账号 · 每日免费额度与会员购买已生效。目前还没接邮件服务，所以邮箱没法验证，密码忘了也找不回。"}
       </p>
       {statusError ? <div role="alert" className="notice notice--error">{statusError}
         <button className="btn btn--quiet btn--small" onClick={() => void refreshStatus()}>重试连接</button>
@@ -182,7 +182,7 @@ export function AccountPanel() {
             {development ? <button className="btn btn--quiet btn--small" disabled={busy} onClick={() => switchMode("forgot")}>忘记密码</button> : null}
           </>}
         </div>
-        <p className="field-note">注册或登录后，将自动认领本浏览器尚未归属账号的匿名历史。若匿名任务仍在运行，请完成或取消后重试。</p>
+        <p className="field-note">登录后，会把浏览器里还没归属账号的下载记录转到你名下。要是有匿名任务正在跑，等它结束或取消后再登录。</p>
       </>}
       {status?.development_mode ? <section className="account-mailbox" aria-label="站内信箱">
         <h3>站内信箱</h3>

@@ -25,7 +25,7 @@ import {
   startSummary,
 } from "./summaryApi";
 import type { AIStatus, Preview } from "./summaryApi";
-import { detectPlatform, platformLabel } from "./format";
+import { detectPlatform, extractShareUrl, platformLabel } from "./format";
 import {
   AlertIcon,
   ArrowRightIcon,
@@ -41,6 +41,9 @@ const PLATFORM_FALLBACK: Platform[] = [
   { id: "xiaohongshu", label: "小红书", hint: "", hosts: [] },
   { id: "kuaishou", label: "快手", hint: "", hosts: [] },
 ];
+
+/** 记住当前解析结果，同页离开静态说明页再回来时能恢复。 */
+const ANALYSIS_STORAGE_KEY = "clipsave-analysis";
 
 function describeError(error: unknown): string {
   if (error instanceof ApiError) return error.message;
@@ -173,6 +176,7 @@ export default function App() {
   const [live, setLive] = useState(false);
 
   const [url, setUrl] = useState("");
+  const [pastedFromShare, setPastedFromShare] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
@@ -228,6 +232,9 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
+    // 必须在任何 await 之前同步读出来：下面的「同步分析 id」effect 会在挂载时
+    // 先把默认的空 analysis 写回，晚读就把待恢复的记录清掉了。
+    const savedId = window.sessionStorage.getItem(ANALYSIS_STORAGE_KEY);
     void (async () => {
       const [healthResult, platformResult, jobResult] = await Promise.allSettled(
         [getHealth(), getPlatforms(), listJobs()],
@@ -243,6 +250,20 @@ export default function App() {
         setPlatforms(platformResult.value);
       if (jobResult.status === "fulfilled") setJobs(jobResult.value);
       else setJobError(describeError(jobResult.reason));
+
+      // 去「总结介绍」页面再回来时，把上次的解析结果取回来，避免重新粘贴。
+      if (savedId) {
+        try {
+          const fresh = await getAnalysis(savedId);
+          if (alive) {
+            setAnalysis(fresh);
+            setUrl(fresh.url);
+          }
+        } catch {
+          /* 解析记录已过期，直接丢弃 */
+          window.sessionStorage.removeItem(ANALYSIS_STORAGE_KEY);
+        }
+      }
     })();
     return () => {
       alive = false;
@@ -301,6 +322,12 @@ export default function App() {
     }, 8000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (analysis?.id)
+      window.sessionStorage.setItem(ANALYSIS_STORAGE_KEY, analysis.id);
+    else window.sessionStorage.removeItem(ANALYSIS_STORAGE_KEY);
+  }, [analysis?.id]);
 
   const analysisActive =
     analysis?.status === "queued" || analysis?.status === "extracting";
@@ -363,10 +390,15 @@ export default function App() {
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (analyzing) return;
-    const target = url.trim();
+    const extracted = extractShareUrl(url);
+    const target = (extracted ?? url).trim();
     if (!target) {
       setFormError("先粘贴一个视频链接。");
       return;
+    }
+    if (extracted) {
+      setUrl(extracted);
+      setPastedFromShare(true);
     }
     void runAnalysis(target);
   }
@@ -439,14 +471,9 @@ export default function App() {
           <a href="#learn" aria-current={view === "learn" ? "page" : undefined}>
             学习笔记
           </a>
-          {/* Leaves the single-page app for the static guide; a new tab keeps
-              the current analysis and download queue untouched. */}
-          <a
-            className="topnav__guide"
-            href="/ai-summary/"
-            target="_blank"
-            rel="noopener"
-          >
+          {/* 静态说明页，和主应用同页跳转；当前解析结果会先存进 sessionStorage，
+              从说明页点「返回首页」时再取回来。 */}
+          <a className="topnav__guide" href="/ai-summary/">
             总结介绍
           </a>
         </nav>
@@ -564,11 +591,21 @@ export default function App() {
                     inputMode="url"
                     autoComplete="off"
                     spellCheck={false}
-                    maxLength={2048}
-                    placeholder="粘贴哔哩哔哩 / 抖音 / 小红书 / 快手视频链接"
+                    maxLength={4096}
+                    placeholder="粘贴哔哩哔哩 / 抖音 / 小红书 / 快手视频链接（分享文案可直接粘）"
                     value={url}
                     onChange={(event) => {
                       setUrl(event.target.value);
+                      setPastedFromShare(false);
+                      if (formError) setFormError(null);
+                    }}
+                    onPaste={(event) => {
+                      const text = event.clipboardData.getData("text");
+                      const extracted = extractShareUrl(text);
+                      if (!extracted) return;
+                      event.preventDefault();
+                      setUrl(extracted);
+                      setPastedFromShare(true);
                       if (formError) setFormError(null);
                     }}
                   />
@@ -592,7 +629,9 @@ export default function App() {
                 ) : detected ? (
                   <p className="field-hint is-detected">
                     <CheckIcon width={14} height={14} />
-                    识别到 {platformLabel(detected, platforms)}，可以提交解析。
+                    {pastedFromShare
+                      ? `已自动去掉分享文案里的文字，识别到 ${platformLabel(detected, platforms)}，可以提交解析。`
+                      : `识别到 ${platformLabel(detected, platforms)}，可以提交解析。`}
                   </p>
                 ) : (
                   <p className="field-hint is-warn">
@@ -600,6 +639,7 @@ export default function App() {
                     暂未识别该域名，目前支持哔哩哔哩、抖音、小红书、快手。
                   </p>
                 )}
+
 
                 {formError ? (
                   <div
@@ -740,7 +780,7 @@ export default function App() {
             </dl>
             {ai && ai.requires_login && !ai.signed_in ? (
               <p className="notice notice--error">
-                公开试用期间需要先登录账号才能生成学习总结（视频下载不需要登录）。请点右上角「登录 / 注册」。
+                试用期间学习总结要登录才能用（下载不用登录）。点右上角「登录 / 注册」就行。
               </p>
             ) : null}
             {ai && (!ai.configured || (preview.requires_alignment !== false && !ai.alignment_ready)) ? (
@@ -772,7 +812,7 @@ export default function App() {
                 {summaryBusy
                   ? "正在创建…"
                   : ai?.requires_login === true && ai?.signed_in !== true
-                    ? "请先登录账号"
+                    ? "先登录一下"
                     : ai?.quota?.remaining === 0
                       ? "今日免费次数已用完"
                       : "同意云端处理并开始"}

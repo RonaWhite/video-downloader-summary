@@ -39,6 +39,11 @@ SITE_LABELS = {key: value["label"] for key, value in PLATFORMS.items()}
 
 _SAFE_HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9\-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]*[a-z0-9])?)+$")
 _DOUYIN_VIDEO_PATH_RE = re.compile(r"^/(?:video|share/video|note)/(\d{6,})/?$")
+_URL_START_RE = re.compile(r"https?://", re.IGNORECASE)
+# 分享文案里紧跟在链接后面的标点，取链接时要剪掉
+_URL_TRAILING_PUNCT = ".,;:!?'\"`)]<>"
+_MAX_RAW_INPUT = 8192
+_MAX_URL = 2048
 
 
 def _douyin_video_id(path: str, query: str) -> str | None:
@@ -78,11 +83,47 @@ def platform_of(host: str) -> str | None:
     return None
 
 
+def _extract_first_url(text: str) -> str | None:
+    """从分享文案里取出第一条 http(s) 链接。
+
+    手机端「分享 → 复制链接」常常把标题、口令、说明一起复制进来，
+    真正的链接被夹在中文和空格之间，这里只保留那段可见的 ASCII 链接。
+    """
+    match = _URL_START_RE.search(text)
+    if not match:
+        return None
+    end = match.start()
+    while end < len(text):
+        ch = text[end]
+        # 空白、控制字符、非 ASCII（中文/全角标点/表情）都视为链接结束
+        if ch.isspace() or ord(ch) < 33 or ord(ch) > 126:
+            break
+        end += 1
+    candidate = text[match.start():end]
+    stripped = candidate.rstrip(_URL_TRAILING_PUNCT)
+    # 只剩 "https://" 这种没有主机的片段就当没找到
+    if len(stripped) <= len(match.group(0)):
+        return None
+    return stripped
+
+
 def normalize_url(raw: str) -> NormalizedUrl:
     text = (raw or "").strip()
     if not text:
         raise InputError("invalid_url", "请输入视频链接")
-    if len(text) > 2048:
+    if len(text) > _MAX_RAW_INPUT:
+        raise InputError("invalid_url", "链接过长")
+
+    # 带中文/全角标点/表情的输入基本可以确定是分享文案，先尝试取出其中的链接。
+    # 纯 ASCII 的输入保持原样校验，避免把「链接里手滑打了空格」当成分享文案放过。
+    share_text = any(ord(ch) > 126 for ch in text)
+    extracted = _extract_first_url(text) if share_text else None
+    if extracted is not None:
+        text = extracted
+    elif share_text:
+        raise InputError("invalid_url", "没有在粘贴的内容里找到链接，请确认包含 https:// 开头的地址")
+
+    if len(text) > _MAX_URL:
         raise InputError("invalid_url", "链接过长")
     if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in text):
         raise InputError("invalid_url", "链接中不能包含空白或控制字符")

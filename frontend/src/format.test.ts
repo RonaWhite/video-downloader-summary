@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   analysisStatusLabel,
   detectPlatform,
+  extractShareUrl,
   formatBytes,
   formatCount,
   formatDate,
@@ -144,6 +145,33 @@ describe("detectPlatform", () => {
     expect(detectPlatform("https://example.com/watch?v=1", platforms)).toBeNull();
     expect(detectPlatform("not a url", platforms)).toBeNull();
     expect(detectPlatform("   ", platforms)).toBeNull();
+  });
+});
+
+describe("extractShareUrl", () => {
+  it("从分享文案里取出链接并去掉中文", () => {
+    expect(
+      extractShareUrl(
+        "7.43 复制打开抖音，看看【某某的作品】 https://v.douyin.com/iAbCdEf/ 复制此链接，打开Dou音搜索",
+      ),
+    ).toBe("https://v.douyin.com/iAbCdEf/");
+    expect(extractShareUrl("【标题】看看这个 http://xhslink.com/o/8EdAsqD7SKT，快来看")).toBe(
+      "http://xhslink.com/o/8EdAsqD7SKT",
+    );
+    expect(extractShareUrl("看这个 https://b23.tv/abc123 。")).toBe("https://b23.tv/abc123");
+    expect(extractShareUrl("视频 https://b23.tv/abc123👍")).toBe("https://b23.tv/abc123");
+  });
+
+  it("纯链接与没有链接的文案都返回 null，交给原有校验", () => {
+    expect(extractShareUrl("https://b23.tv/abc123")).toBeNull();
+    expect(extractShareUrl("这段文字里没有链接")).toBeNull();
+    expect(extractShareUrl("   ")).toBeNull();
+    expect(extractShareUrl("https://")).toBeNull();
+  });
+
+  it("detectPlatform 能直接从分享文案识别平台", () => {
+    const platforms = [{ id: "bilibili", hosts: ["bilibili.com", "b23.tv"] }];
+    expect(detectPlatform("看这个 https://b23.tv/abc123 ，不错", platforms)).toBe("bilibili");
   });
 });
 

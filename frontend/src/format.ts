@@ -98,8 +98,30 @@ export function isJobActive(status: JobStatusLike): boolean {
 
 type JobStatusLike = string;
 
+const URL_TRAILING_PUNCT_RE = /[.,;:!?'"`)\]<>]+$/;
+
+/**
+ * 从「分享 → 复制链接」带出来的整段文案里取出第一条 http(s) 链接。
+ * 文案里的中文、全角标点、表情和空格一律当作链接结束符。
+ */
+export function extractShareUrl(input: string): string | null {
+  const text = input.trim();
+  if (!text) return null;
+  const match = /https?:\/\//i.exec(text);
+  // 纯 ASCII 的输入不猜，交给原有的 URL 解析去判断
+  if (!match || !/[^\x00-\x7f]/.test(text)) return null;
+  let end = match.index;
+  while (end < text.length) {
+    const code = text.charCodeAt(end);
+    if (code <= 32 || code >= 127) break;
+    end += 1;
+  }
+  const candidate = text.slice(match.index, end).replace(URL_TRAILING_PUNCT_RE, "");
+  return candidate.length > match[0].length ? candidate : null;
+}
+
 export function detectPlatform(url: string, platforms: { id: string; hosts: string[] }[]): string | null {
-  const text = url.trim();
+  const text = extractShareUrl(url) ?? url.trim();
   if (!text) return null;
   let host: string;
   try {
