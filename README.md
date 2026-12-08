@@ -233,6 +233,7 @@ cloudflared tunnel route dns clipsave shipinwu.top
 | `CLIPSAVE_SUMMARY_FREE_DAILY` | `3` | 每个身份每天免费生成学习总结的次数；`0` 表示不限次 |
 | `CLIPSAVE_SUMMARY_DAILY_BUDGET` | `3.0` | 全站每天最多花在 DeepSeek 上的金额（元），跨身份跨任务累计；`0` 表示不封顶。公网试用的最后一道闸 |
 | `CLIPSAVE_SUMMARY_REQUIRES_LOGIN` | `0` | 设为 `1` 时，未登录不能提交学习总结（视频下载不受影响）。公网脚本默认开启 |
+| `CLIPSAVE_NOTE_MEDIA_TOTAL_GB` | `20` | 笔记关联的学习资料最多占多少 GB；超了就从最久没动过的笔记开始释放音视频（笔记文字保留）。`0` 表示不限制。下载成品本身仍按 `CLIPSAVE_RETENTION_HOURS` 清理 |
 | `AFDIAN_USER_ID` | 空 | 爱发电创作者 user_id；与下面两项都配置齐才启用爱发电收款。可用 `Set-AfdianSecrets.ps1` 加密保存 |
 | `AFDIAN_API_TOKEN` | 空 | 爱发电开放接口 API Token（后端查询订单用，不返回前端）。可用 `Set-AfdianSecrets.ps1` 加密保存 |
 | `AFDIAN_PLAN_ID` | 空 | 爱发电方案 plan_id（32 位十六进制）。可用 `Set-AfdianSecrets.ps1` 加密保存；想先看账号下有哪些方案就运行 `Get-AfdianPlans.ps1` |

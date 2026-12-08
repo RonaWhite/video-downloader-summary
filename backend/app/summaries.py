@@ -183,6 +183,42 @@ class Summaries:
                 self.media.cancel_unused(artifact)
             return self.dto(self.get(sid, session))
 
+    def _enforce_media_budget(self) -> None:
+        """学习资料不能无限占盘：超过全站上限就释放最久没动过的笔记的媒体。
+
+        只翻转 media_retained 标记，真正的文件删除交给 Scheduler 的过期清理，
+        这样删除逻辑只有一份；正在播放的笔记跳过。
+        """
+        limit_gb = self.settings.note_media_total_gb
+        if limit_gb <= 0:
+            return
+        limit = int(limit_gb * 1024 ** 3)
+        entries = []
+        total = 0
+        for row in self.store.retained_media():
+            try:
+                size = Path(row["path"]).stat().st_size
+            except OSError:
+                size = 0
+            entries.append((float(row["updated_at"] or 0), row, size))
+            total += size
+        if total <= limit:
+            return
+        import logging
+        released = 0
+        for _, row, size in sorted(entries, key=lambda item: item[0]):
+            if total <= limit:
+                break
+            if self.downloads._active_downloads.get("preview:" + row["id"], 0):
+                continue
+            self.store._conn().execute("UPDATE summaries SET media_retained=0 WHERE id=?", (row["id"],))
+            (self.root / row["id"] / "preview.m4a").unlink(missing_ok=True)
+            total -= size
+            released += 1
+        if released:
+            logging.getLogger(__name__).warning(
+                "学习资料占用超过 %.1f GB 上限，已释放 %d 份最久未使用笔记的媒体", limit_gb, released)
+
     def source(self, aid, session):
         artifact = self.store.get_artifact(aid, session)
         if not artifact:
@@ -442,6 +478,7 @@ class Summaries:
                             self.downloads._publish("summary.updated", row["session_id"], dto)
                     if time.time()-self.last_cleanup >= 60:
                         self.last_cleanup=time.time()
+                        self._enforce_media_budget()
                         for row in self.store._conn().execute("SELECT id FROM summaries WHERE media_retained=0 AND media_expires_at<? AND status IN ('succeeded','failed','cancelled')", (time.time(),)):
                             if not self.downloads._active_downloads.get("preview:"+row["id"], 0):
                                 (self.root/row["id"]/"preview.m4a").unlink(missing_ok=True)

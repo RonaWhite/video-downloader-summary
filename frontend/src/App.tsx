@@ -795,7 +795,7 @@ export default function App() {
               </p>
             ) : null}
             <p className="field-note">
-              笔记与关联的学习资料保留至主动清理，会占用本机磁盘。总结基于字幕或音频转录，不分析视频画面。
+              笔记会一直保留，随时可以在「我的学习笔记」里删掉；关联的音视频也会一起留着。总结基于字幕或音频转录，不分析视频画面。
             </p>
             <div className="note-toolbar">
               <button

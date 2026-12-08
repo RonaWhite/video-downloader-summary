@@ -90,6 +90,9 @@ class Settings:
     summary_daily_budget: float = 3.0
     # 公网试用时要求登录后才允许生成学习总结；本机开发保持 False。
     summary_requires_login: bool = False
+    # 笔记关联的学习资料最多占多少 GB；超了就从最久没动过的笔记开始释放媒体，
+    # 不让访客把服务器磁盘塞满。0 表示不限制。下载成品本身仍按 retention_hours 清理。
+    note_media_total_gb: float = 20.0
     alignment_python: str = "E:/Codex产物/视频下载与总结器/alignment-env/Scripts/python.exe"
     alignment_models: str = "E:/Codex产物/模型缓存/视频总结对齐"
     # Explicit local-development mode, never enabled on a public bind.
@@ -158,6 +161,7 @@ class Settings:
             summary_free_daily=max(0, _env_int("CLIPSAVE_SUMMARY_FREE_DAILY", 3)),
             summary_daily_budget=max(0.0, _env_float("CLIPSAVE_SUMMARY_DAILY_BUDGET", 3.0)),
             summary_requires_login=os.environ.get("CLIPSAVE_SUMMARY_REQUIRES_LOGIN", "0") == "1",
+            note_media_total_gb=max(0.0, _env_float("CLIPSAVE_NOTE_MEDIA_TOTAL_GB", 20.0)),
             alignment_python=os.environ.get("CLIPSAVE_ALIGNMENT_PYTHON", cls.alignment_python),
             alignment_models=os.environ.get("CLIPSAVE_ALIGNMENT_MODELS", cls.alignment_models),
             auth_development_mode=os.environ.get("CLIPSAVE_AUTH_DEVELOPMENT_MODE", "1") == "1",

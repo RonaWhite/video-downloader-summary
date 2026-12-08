@@ -107,6 +107,17 @@ class Store:
         return bool(self._conn().execute(
             "SELECT 1 FROM summaries WHERE artifact_id=? AND media_retained=1 LIMIT 1", (artifact_id,)).fetchone())
 
+    def retained_media(self) -> list[dict[str, Any]]:
+        """笔记还保留着媒体关联的行，最久没动过的排在前面（用于超量时先释放）。"""
+        if not self._conn().execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='summaries'").fetchone():
+            return []
+        rows = self._conn().execute(
+            "SELECT s.id AS id, s.artifact_id AS artifact_id, s.updated_at AS updated_at, a.path AS path"
+            " FROM summaries s JOIN artifacts a ON a.id = s.artifact_id"
+            " WHERE s.media_retained=1 AND s.artifact_id IS NOT NULL"
+            " ORDER BY s.updated_at ASC, s.id ASC").fetchall()
+        return [dict(row) for row in rows]
+
     def create_analysis(self, session_id: str, url: str, platform: str) -> dict[str, Any]:
         now = time.time()
         analysis_id = new_id("an")

@@ -439,6 +439,25 @@ def test_retained_media_survives_expiry_until_explicit_unlink(state):
     assert client.get(f"/api/summaries/{sid}").status_code==200
 
 
+def test_note_media_budget_releases_oldest_notes(state):
+    row=create(state);client,service,artifact,job=state;sid=row["id"]
+    service.store.finish(sid,"succeeded",result={});service.release(sid)
+    assert service.get(sid,client.cookies.get(SESSION_COOKIE))["media_retained"]==1
+    object.__setattr__(service.settings,"note_media_total_gb",1e-9)  # 上限压到 1 字节，必然超
+    service._enforce_media_budget()
+    assert service.get(sid,client.cookies.get(SESSION_COOKIE))["media_retained"]==0
+    assert not (service.root/sid/"preview.m4a").exists()
+    assert Path(artifact["path"]).exists()  # 文件本身交给过期清理，这里只释放关联
+
+
+def test_note_media_budget_keeps_media_under_limit(state):
+    row=create(state);client,service,artifact,_=state;sid=row["id"]
+    service.store.finish(sid,"succeeded",result={});service.release(sid)
+    object.__setattr__(service.settings,"note_media_total_gb",1.0)  # 1 GB，远大于 5 字节样本
+    service._enforce_media_budget()
+    assert service.get(sid,client.cookies.get(SESSION_COOKIE))["media_retained"]==1
+
+
 def test_media_probe_video_overrides_mime_and_range_is_supported(state):
     row=create(state);client,service,artifact,_=state;sid=row["id"]
     service.store._conn().execute("UPDATE artifacts SET mime=?,probe_json=? WHERE id=?",
