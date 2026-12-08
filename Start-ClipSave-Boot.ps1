@@ -5,14 +5,18 @@
 param(
     [int]$Port = 8765,
     [string]$PublicHosts = 'shipinwu.top,www.shipinwu.top',
-    [int]$WaitNetworkSeconds = 180
+    [int]$WaitNetworkSeconds = 180,
+    # 本机默认把运行数据放在仓库之外；换机器时用 -WorkDir 指到自己的目录。
+    [string]$WorkDir = 'E:\Codex产物\视频下载与总结器\work',
+    # cloudflared.exe 与 config.yml 所在目录，换机器时用 -CloudflaredDir 覆盖。
+    [string]$CloudflaredDir = 'E:\DSH\tools\cloudflared'
 )
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$workDir = 'E:\Codex产物\视频下载与总结器\work'
+$workDir = $WorkDir
 $logPath = Join-Path $workDir 'boot.log'
-$cloudflaredDir = 'E:\DSH\tools\cloudflared'
+$cloudflaredDir = $CloudflaredDir
 $cloudflaredExe = Join-Path $cloudflaredDir 'cloudflared.exe'
 $cloudflaredConfig = Join-Path $cloudflaredDir 'config.yml'
 $backendLog = Join-Path $workDir 'backend-pub.log'

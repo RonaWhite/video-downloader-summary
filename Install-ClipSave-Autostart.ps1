@@ -35,5 +35,5 @@ shell.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""$bootScript
 Set-Content -Path $vbsPath -Value $vbs -Encoding ASCII
 Write-Host "已安装开机自启：$vbsPath"
 Write-Host "启动脚本：$bootScript"
-Write-Host '日志：E:\Codex产物\视频下载与总结器\work\boot.log'
+Write-Host '查看运行状态与自启日志：.\Show-ClipSave-Status.ps1'
 Write-Host '注意：只有登录 Windows 之后才会自动启动（账号密钥存在当前用户下，需要当前用户解密）。'

@@ -186,7 +186,16 @@ cloudflared tunnel route dns clipsave shipinwu.top
 .\Show-ClipSave-Status.ps1 -Stop              # 手动停掉后端和隧道
 ```
 
-`Start-ClipSave-Boot.ps1` 是实际执行体，幂等：端口已在监听就跳过、隧道已在跑就跳过（只认 `tunnel run clipsave` 这条命令行，不会误伤机器上其它 cloudflared）。日志写在 `work\boot.log`。
+`Start-ClipSave-Boot.ps1` 是实际执行体，幂等：端口已在监听就跳过、隧道已在跑就跳过（只认 `tunnel run clipsave` 这条命令行，不会误伤机器上其它 cloudflared）。日志默认写在 `work\boot.log`。
+
+换机器部署时路径不用改代码，用参数覆盖即可（默认值是本机布局）：
+
+```powershell
+.\Start-ClipSave-Boot.ps1 -WorkDir 'D:\clipsave-work' -CloudflaredDir 'C:\cloudflared'
+.\Show-ClipSave-Status.ps1 -WorkDir 'D:\clipsave-work'
+```
+
+`-WorkDir` 是日志与运行数据目录，`-CloudflaredDir` 是 `cloudflared.exe` 和 `config.yml` 所在目录，两者都要指到你自己机器上的位置。
 
 **限制**：只能在「用户登录 Windows 之后」启动，因为 `secrets\*.dpapi` 用 DPAPI 的当前用户范围加密，换个身份解不开。要真正开机即起（登录界面就能访问）得改成 Windows 服务并用 `-LocalMachine` 范围重新加密凭证——那等于把密钥暴露给整台机器上的任何账户，所以没有默认这么做。另外电脑睡眠/休眠期间站点同样是断的。隧道冷启动后大约需要 1 分钟才会恢复访问，期间 502 属正常。
 

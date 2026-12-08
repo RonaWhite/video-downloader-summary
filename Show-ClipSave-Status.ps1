@@ -2,10 +2,15 @@
 #   .\Show-ClipSave-Status.ps1
 #   .\Show-ClipSave-Status.ps1 -Stop
 
-param([int]$Port = 8765, [switch]$Stop)
+param(
+    [int]$Port = 8765,
+    [switch]$Stop,
+    # 与 Start-ClipSave-Boot.ps1 的 -WorkDir 保持一致，换机器时一起改。
+    [string]$WorkDir = 'E:\Codex产物\视频下载与总结器\work'
+)
 
 $ErrorActionPreference = 'Stop'
-$workDir = 'E:\Codex产物\视频下载与总结器\work'
+$workDir = $WorkDir
 
 function Get-BackendProcess {
     $conn = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
